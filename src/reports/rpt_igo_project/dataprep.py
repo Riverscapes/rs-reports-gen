@@ -16,7 +16,6 @@ import pint
 import pyarrow.parquet as pq
 from rsxml import Logger
 
-from util.athena import get_field_metadata
 from util.athena.athena_unload_utils import list_athena_unload_payload_files
 from util.figures import HighlightCard, MetricBundle
 from util.pandas import RSFieldMeta
@@ -214,21 +213,14 @@ def _stream_flow_and_source_summary(parquet_source: Path, batch_size: int = 90_0
     return overall_totals, flow_totals, source_rollup
 
 
-def define_fields(unit_system: str = "SI", field_meta_df: pd.DataFrame | None = None) -> None:
+def define_fields(field_meta_df: pd.DataFrame, unit_system: str = "SI") -> None:
     """Load metadata and set report display-unit preferences.
 
     Created 2026-08-18.
-    Created by copilot.
+    Created by copilot, edited by Lorin.
     """
     meta = RSFieldMeta()
-    if field_meta_df is None:
-        meta.field_meta = get_field_metadata(
-            authority="data-exchange-scripts",
-            tool_schema_name="rme_to_athena",
-            layer_id="raw_rme",
-        )
-    else:
-        meta.field_meta = field_meta_df.copy()
+    meta.field_meta = field_meta_df.copy()
     meta.unit_system = unit_system
 
     # Keep a stable display system for cards/charts.
