@@ -13,6 +13,7 @@ automation should call the report entrypoint directly.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -68,6 +69,7 @@ def main() -> int:
 
     sys.argv = ["reports.rpt_igo_project.main", *sys.argv[1:]]
     try:
+        logging.getLogger("LOGGER").propagate = False
         igo_main.main()
         return 0
     except SystemExit as exc:
