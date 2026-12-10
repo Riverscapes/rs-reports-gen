@@ -328,7 +328,7 @@ name = "cffi"
 version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/eb/56/b1ba7935a17738ae8453301356628e8147c79dbb825bcbc73dc7401f9846/cffi-2.0.0.tar.gz", hash = "sha256:44d1b5909021139fe36001ae048dbdde8214afa20200eda0f64c068cac5d5529", size = 523588, upload-time = "2025-09-08T23:24:04.541Z" }
 wheels = [
@@ -1134,7 +1134,7 @@ wheels = [
 
 [[package]]
 name = "lonboard"
-version = "0.14.0"
+version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anywidget" },
@@ -1148,9 +1148,9 @@ dependencies = [
     { name = "traitlets" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7f/2f/65b806f27a6e1eacf2a825134e595fa138ad08e1f3dfcd607012dc2c0457/lonboard-0.14.0.tar.gz", hash = "sha256:08ea3b1cb699751ae990e746f991fc86ade5a092ea908d33d4196d827345eddc", size = 1010696, upload-time = "2026-02-11T22:35:34.886Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/35/13928687206b2764de194b0f6e46c2e24db4078f42a542ee55d09eac8b1f/lonboard-0.17.0.tar.gz", hash = "sha256:8308275877e657f01d851e3586e3569c25cde3b62f85c9aea74144f9c46e5289", size = 1371752, upload-time = "2026-10-01T23:32:13.717Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/c4/c15eb88220cc6211eb3756c858a76f6ac26b99e2433831d2d7022ad0ff72/lonboard-0.14.0-py3-none-any.whl", hash = "sha256:35f3218490e7bf07562575a872b45d44cf02026c3db9d0af486ad716dca02551", size = 1059716, upload-time = "2026-02-11T22:35:32.802Z" },
+    { url = "https://files.pythonhosted.org/packages/10/d2/e2e78b4b3d578256c533584ea721813b8ffe225cf3abf2e349a3a19c3f4a/lonboard-0.17.0-py3-none-any.whl", hash = "sha256:d3442d40e2de44654597fc304301aab4069a9ebba9895b5434455f556e57238d", size = 1424623, upload-time = "2026-10-01T23:32:11.662Z" },
 ]
 
 [[package]]
@@ -2333,7 +2333,7 @@ requires-dist = [
     { name = "ipython", marker = "extra == 'dev'" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "kaleido", specifier = ">=1.1.0" },
-    { name = "lonboard", specifier = ">=0.14.0" },
+    { name = "lonboard", specifier = ">=0.17.0" },
     { name = "markdown", specifier = ">=3.10.2" },
     { name = "nbformat", marker = "extra == 'dev'" },
     { name = "openpyxl", specifier = ">=3.1.5" },
