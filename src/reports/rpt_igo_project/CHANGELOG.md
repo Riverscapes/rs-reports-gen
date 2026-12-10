@@ -4,6 +4,10 @@
 
 Internal use only
 
+### Version 0.5.1 2026-12
+
+* add metadata for HUC10 layer
+
 ### Version 0.5.0 2026-11
 
 * add HUC10 as another layer in GeoPackage

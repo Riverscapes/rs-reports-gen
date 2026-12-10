@@ -330,6 +330,9 @@ def get_field_metadata_lakehouse_ref(lakehouse_ref: str | Sequence[str]) -> pd.D
     lakehouse_ref: single value or sequence of values to filter on
 
     Returns metadata rows satisfying the provided filter.
+
+    The layer_id values returned are those of the source object for the metadata (e.g. for rs_rpt.rme_datamart_base_vw could be rs_raw.raw_rs_metric_engine2) or None;
+    Consuming reports normally consider layer_id to correspond to the dataframe they are loading data into, they may want to rewrite this field.
     """
     log = Logger('Get lakehouse metadata')
     log.info("Getting metadata from Athena")
@@ -350,6 +353,30 @@ WHERE {where_lakehouse}
     if df.empty:
         raise RuntimeError("Failed to retrieve metadata from Athena.")
     return df
+
+
+def remap_layer_ids(meta_df: pd.DataFrame, lakehouse_to_layerid: dict[str, str]) -> pd.DataFrame:
+    """Remap metadata layer_id values from lakehouse_ref using supplied mapping.
+
+    Args:
+        meta_df: Metadata table containing lakehouse_ref and layer_id columns.
+        lakehouse_to_layerid: Mapping of lakehouse_ref -> layer_id.
+
+    Returns:
+        A copy of meta_df with layer_id rewritten for mapped lakehouse references.
+
+    Raises:
+        ValueError: If a lakehouse_ref in the metadata is not present in the mapping.
+    """
+    lakehouse_refs = meta_df["lakehouse_ref"].astype("string").str.strip()
+    has_ref = lakehouse_refs.notna() & (lakehouse_refs != "")
+    unmapped_refs = sorted(lakehouse_refs[has_ref & ~lakehouse_refs.isin(lakehouse_to_layerid)].dropna().unique())
+    if unmapped_refs:
+        raise ValueError(f"Missing lakehouse_to_layerid entries for: {unmapped_refs}")
+
+    remapped_df = meta_df.copy()
+    remapped_df.loc[has_ref, "layer_id"] = lakehouse_refs[has_ref].map(lakehouse_to_layerid)
+    return remapped_df
 
 
 def get_field_metadata(authority: str | Sequence[str] = 'data-exchange-scripts', tool_schema_name: str | Sequence[str] = 'rscontext_to_athena', layer_id: str | Sequence[str] = '*', column_names: str | Sequence[str] = '*') -> pd.DataFrame:
@@ -494,13 +521,7 @@ def query_to_dataframe_result(
         execution_time_ms = stats.get("TotalExecutionTimeInMillis")
         query_execution_id = query_metadata.get("QueryExecutionId") if isinstance(query_metadata, dict) else None
         client_elapsed_ms = round((time.perf_counter() - client_start) * 1000, 1)
-        log.debug(
-            f"Query {querylabel} Athena query stats: "
-            f"query_execution_id={query_execution_id}, "
-            f"client_elapsed_ms={client_elapsed_ms}, "
-            f"athena_execution_time_ms={execution_time_ms}, "
-            f"athena_data_scanned_bytes={data_scanned_bytes}"
-        )
+        log.debug(f"Query {querylabel} Athena query stats: query_execution_id={query_execution_id}, client_elapsed_ms={client_elapsed_ms}, athena_execution_time_ms={execution_time_ms}, athena_data_scanned_bytes={data_scanned_bytes}")
 
         if df.empty:
             return DataFrameQueryResult(

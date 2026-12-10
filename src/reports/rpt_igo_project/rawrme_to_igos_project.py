@@ -673,6 +673,14 @@ def populate_geopackage_metadata(conn: apsw.Connection, table_defs: pd.DataFrame
     log.info("GeoPackage data_columns table populated with metadata.")
 
 
+def _filter_metadata_to_existing_columns(conn: apsw.Connection, table_name: str, table_defs: pd.DataFrame) -> pd.DataFrame:
+    """Keep only metadata rows for columns that exist in the target table. Created by copilot."""
+    curs = conn.cursor()
+    curs.execute(f"PRAGMA table_info('{table_name}')")
+    column_names = {str(row[1]) for row in curs.fetchall()}
+    return table_defs[table_defs['name'].isin(column_names)].copy()
+
+
 def create_gpkg_igos_from_parquet(
     project_dir: Path,
     spatialite_path: str,
@@ -695,22 +703,24 @@ def create_gpkg_igos_from_parquet(
 
     # columns generated during ingest
     generated_cols = ['dgoid', 'geom']
+    raw_table_defs = table_defs[table_defs['layer_id'] == 'raw_rme'].copy()
+    huc10_table_defs = table_defs[table_defs['layer_id'] == 'huc10'].copy()
 
     # find columns that are defined in table_defs but missing in the parquet file using bitwise NOT operator on PANDAS boolean Series
-    missing_mask = ~table_defs['name'].isin(pq_cols) & ~table_defs['name'].isin(generated_cols)
+    missing_mask = ~raw_table_defs['name'].isin(pq_cols) & ~raw_table_defs['name'].isin(generated_cols)
     if missing_mask.any():
-        missing_cols = sorted(table_defs.loc[missing_mask, 'name'].unique())
+        missing_cols = sorted(raw_table_defs.loc[missing_mask, 'name'].unique())
         log.info(f"Columns defined in layer schema but missing from Parquet data. These will not be added to output gpkg: {missing_cols}")
-        table_defs = table_defs[~missing_mask].copy()
+        raw_table_defs = raw_table_defs[~missing_mask].copy()
 
-    conn = create_geopackage(gpkg_path, table_defs, spatialite_path)
+    conn = create_geopackage(gpkg_path, raw_table_defs, spatialite_path)
     try:
-        source_projects_df = populate_tables_from_parquet(parquet_path, conn, table_defs)
-        create_indexes(conn, table_defs)
-        create_views(conn, table_defs)
+        source_projects_df = populate_tables_from_parquet(parquet_path, conn, raw_table_defs)
+        create_indexes(conn, raw_table_defs)
+        create_views(conn, raw_table_defs)
 
         # Document tables/views using geopackage schema extension
-        dgo_tables = table_defs['table_name'].unique()
+        dgo_tables = raw_table_defs['table_name'].unique()
 
         view_aliases = [(f'vw_{t}_metrics', t) for t in dgo_tables if t != 'dgos']
         # views are made by joining dgos with other tables so we'll add columns from the dgos
@@ -718,11 +728,21 @@ def create_gpkg_igos_from_parquet(
         # vw_dgo_metrics combines everything together (and honestly I don't like it; it's too big, and unnecessary)
         view_aliases += [('vw_dgo_metrics', t) for t in dgo_tables]
 
-        populate_geopackage_metadata(conn, table_defs, view_aliases)
+        populate_geopackage_metadata(conn, raw_table_defs, view_aliases)
     finally:
         conn.close()
 
     append_huc10_layer_to_gpkg(gpkg_path, huc10_parquet_path, aoi_gdf)
+    huc10_conn = apsw.Connection(str(gpkg_path))
+    try:
+        huc10_metadata_defs = _filter_metadata_to_existing_columns(huc10_conn, 'huc10', huc10_table_defs)
+        if huc10_metadata_defs.empty:
+            log.warning("No huc10 metadata rows matched output huc10 layer columns; skipping metadata augmentation.")
+        else:
+            populate_geopackage_metadata(huc10_conn, huc10_metadata_defs)
+    finally:
+        huc10_conn.close()
+
     source_projects_df.to_csv(project_dir / 'source_projects.csv', index=False)
 
     return gpkg_path, source_projects_df
