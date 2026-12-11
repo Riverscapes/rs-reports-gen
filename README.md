@@ -26,6 +26,20 @@ the **only** supported PDF engine — no browser binary means PDF export fails.
 
 If you run the "📋 Report Launcher" task from the launch.json file you will be prompted for which report to run and a series of choices to choose the parameters for that report. You can bypass these choices by setting optional environment variables in your `.env` file.
 
+For local IGO development, you can preflight-check your Spatialite setup before launching:
+
+```sh
+uv run python scripts/verify_spatialite_env.py
+```
+
+Or pass a path explicitly:
+
+```sh
+uv run python scripts/verify_spatialite_env.py --spatialite-path "C:\OSGeo4W\bin\mod_spatialite.dll"
+```
+
+The IGO launch path attempts in-process Spatialite priming first (to keep breakpoints working), then automatically falls back to an isolated local runner when debugger state interferes with extension loading.
+
 ### Example .env file
 
 ```conf
