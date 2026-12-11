@@ -26,19 +26,17 @@ the **only** supported PDF engine — no browser binary means PDF export fails.
 
 If you run the "📋 Report Launcher" task from the launch.json file you will be prompted for which report to run and a series of choices to choose the parameters for that report. You can bypass these choices by setting optional environment variables in your `.env` file.
 
-For local IGO development, you can preflight-check your Spatialite setup before launching:
+### For local IGO development
 
-```sh
-uv run python scripts/verify_spatialite_env.py
+... you need spatialite. **On Windows** that means `mod_spatialite.dll` and dll hell
+can be an issue. I had previously used the one with OSGeo4w. With some update, this stopped working. 
+Now I get the dll from [gaia-gis](https://www.gaia-gis.it/gaia-sins/windows-bin-amd64/mod_spatialite-5.1.0-win-amd64.7z). Unzip that to a standalone folder and then add a `_spatialite.pth` to .venv\Lib\site-packages with the following (adjust path for your preferred location): 
+
+```python
+import os; p = r"C:\PortableApps\mod_spatialite-5.1.0-win-amd64"; os.path.isdir(p) and (os.add_dll_directory(p), os.environ.__setitem__("PATH", p + os.pathsep + os.environ.get("PATH", "")))
 ```
 
-Or pass a path explicitly:
-
-```sh
-uv run python scripts/verify_spatialite_env.py --spatialite-path "C:\OSGeo4W\bin\mod_spatialite.dll"
-```
-
-The IGO launch path attempts in-process Spatialite priming first (to keep breakpoints working), then automatically falls back to an isolated local runner when debugger state interferes with extension loading.
+We should consider replace spatialite with native SQL functions. It wouldn't be that hard.
 
 ### Example .env file
 
