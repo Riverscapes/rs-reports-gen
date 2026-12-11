@@ -29,7 +29,7 @@ from reports.rpt_igo_project.rawrme_to_igos_project import create_gpkg_igos_from
 
 # Local imports
 from util import prepare_gdf_for_athena
-from util.athena import aoi_query_to_local_parquet, get_field_metadata
+from util.athena import aoi_query_to_local_parquet, get_field_metadata_lakehouse_ref, remap_layer_ids
 from util.html import RSReport
 from util.html.table import render_table
 from util.pandas import load_meta_from_file, save_meta_to_file
@@ -44,6 +44,33 @@ THEME_TO_TABLE = {
     'Vegetation Context': 'dgo_veg',
     'DGOS': 'dgos',
 }
+LAKEHOUSE_TO_LAYERID = {
+    'default.raw_rme_pq2': 'raw_rme',
+    'rs_rpt.rme_huc10_rollup_vw': 'huc10',
+}
+HUC10_DERIVED_FIELD_DEFS = (
+    {
+        'name': 'aoi_overlap_area_m2',
+        'dtype': 'FLOAT',
+        'friendly_name': 'AOI overlap area',
+        'data_unit': 'm2',
+        'description': 'Area where AOI overlaps this HUC10 polygon.',
+    },
+    {
+        'name': 'pct_huc10_covered_by_aoi',
+        'dtype': 'FLOAT',
+        'friendly_name': 'HUC10 covered by AOI',
+        'data_unit': 'percent',
+        'description': 'Percent of this HUC10 polygon covered by the AOI.',
+    },
+    {
+        'name': 'pct_aoi_covered_by_huc10',
+        'dtype': 'FLOAT',
+        'friendly_name': 'AOI covered by HUC10',
+        'data_unit': 'percent',
+        'description': 'Percent of total AOI area covered by this HUC10 polygon.',
+    },
+)
 
 
 def get_igo_table_defs(layerdefs: pd.DataFrame) -> pd.DataFrame:
@@ -64,10 +91,10 @@ def get_igo_table_defs(layerdefs: pd.DataFrame) -> pd.DataFrame:
     # Warn of any themes we don't know how to map to tables, we will drop those rows
     missing_mask = df['table_name'].isna()
     if missing_mask.any():
-        missing = sorted(df.loc[missing_mask, 'theme'].unique())
+        missing = df.loc[missing_mask, 'theme'].unique()  # sorted doesn't work if there are pd.NA values
         log.debug(f"Missing THEME_TO_TABLE mapping for themes: {missing}.")
-        log.debug("The following rows will not be added to the GeoPackage:")
-        log.debug(f"{df[df['table_name'].isna()]}")
+        log.debug("The following fields will not be added to the GeoPackage:")
+        log.debug(f"{df[df['table_name'].isna()][["theme", "name"]]}")
         df = df.dropna(subset=['table_name']).copy()
 
     # Add dgoid for each table that doesn't have it
@@ -100,11 +127,30 @@ def get_igo_table_defs(layerdefs: pd.DataFrame) -> pd.DataFrame:
     # 5. Insert any other columns that aren't in the definitions
     new_col_defs = pd.DataFrame(
         [
-            {'table_name': 'dgos', 'name': 'geom', 'dtype': 'GEOMETRY', 'friendly_name': 'Geometry', 'description': 'Point geometry created from latitude and longitude'},
+            {
+                'table_name': 'dgos',
+                'layer_id': 'raw_rme',
+                'name': 'geom',
+                'dtype': 'GEOMETRY',
+                'friendly_name': 'Geometry',
+                'description': 'Point geometry created from latitude and longitude',
+            },
         ]
     )
     df = pd.concat([df, new_col_defs], ignore_index=True)
 
+    return df
+
+
+def get_huc10_table_defs(layerdefs: pd.DataFrame) -> pd.DataFrame:
+    """Build huc10 table definitions from layer metadata plus derived overlap fields. Created by copilot."""
+    df = layerdefs.copy()
+    df['table_name'] = 'huc10'
+    df['layer_id'] = 'huc10'
+    derived_defs = pd.DataFrame(HUC10_DERIVED_FIELD_DEFS)
+    if not derived_defs.empty:
+        derived_defs = derived_defs.assign(table_name='huc10', layer_id='huc10')
+        df = pd.concat([df, derived_defs], ignore_index=True)
     return df
 
 
@@ -131,12 +177,8 @@ def generate_readme(project_dir: Path):
 
 def _fetch_layerdefs() -> pd.DataFrame:
     """Retrieve raw_rme field metadata from Athena."""
-    return get_field_metadata(
-        column_names='*',
-        authority='data-exchange-scripts',
-        tool_schema_name='rme_to_athena',
-        layer_id='raw_rme',
-    )
+    layerdefs = get_field_metadata_lakehouse_ref(['default.raw_rme_pq2', 'rs_rpt.rme_huc10_rollup_vw'])
+    return remap_layer_ids(layerdefs, LAKEHOUSE_TO_LAYERID)
 
 
 def _query_raw_rme_data(query_gdf: gpd.GeoDataFrame, output_path: Path) -> None:
@@ -164,73 +206,39 @@ def _query_huc10_data(query_gdf: gpd.GeoDataFrame, output_path: Path) -> None:
     """Run HUC10 AOI query and stage one row per HUC10 with latest source project info."""
     # NOTE: `with input_geom as (...)` will be prepended to this querystring
     query_str = """
-, rmeprojects AS (
-    SELECT DISTINCT
-        rme.watershed_id AS huc10,
-        rme.rme_project_id,
-        dep.name AS source_project_name,
-        dep.created_on_date AS source_project_created_on,
-        dep.updated_on_date AS source_project_updated_on,
-        dep.project_type_id,
-        dep.model_version,
-        dep.model_version_int
-    FROM default.raw_rme_pq2 rme
-    LEFT JOIN default.data_exchange_projects dep
-        ON rme.rme_project_id = dep.project_id
-),
-rmeprojects_ranked AS (
-    SELECT
-        huc10,
-        rme_project_id,
-        source_project_name,
-        source_project_created_on,
-        source_project_updated_on,
-        project_type_id,
-        model_version,
-        model_version_int,
-        COUNT(*) OVER (PARTITION BY huc10) AS source_rme_project_count,
-        ROW_NUMBER() OVER (
-            PARTITION BY huc10
-            ORDER BY
-                COALESCE(source_project_updated_on, source_project_created_on) DESC,
-                source_project_created_on DESC,
-                rme_project_id DESC
-        ) AS row_num
-    FROM rmeprojects
-)
 SELECT
-    allhu10.huc10,
-    allhu10.name AS huc_name,
-    allhu10.hutype,
-    lu_hutype.hutype_definition,
-    allhu10.humod,
-    allhu10.states,
-    COALESCE(rme.source_rme_project_count, 0) AS source_rme_project_count,
-    rme.rme_project_id,
-    rme.source_project_name,
-    rme.source_project_created_on,
-    rme.source_project_updated_on,
-    CASE
-        WHEN rme.rme_project_id IS NULL THEN NULL
-        ELSE 'https://data.riverscapes.net/rv/' || rme.rme_project_id
-    END AS source_project_url,
-    rme.project_type_id,
-    rme.model_version,
-    rme.model_version_int,
-    ST_AsBinary(ST_GeomFromBinary(allhu10.geometry)) AS geom
+    huc10,
+    huc_name,
+    hutype,
+    hutype_definition,
+    humod,
+    states,
+    source_rme_project_count,
+    rme_project_id,
+    source_project_name,
+    source_project_created_on,
+    source_project_updated_on,
+    source_project_url,
+    project_type_id,
+    model_version,
+    model_version_int,
+    centerline_length_km,
+    segment_area_km2,
+    area_per_length_ha_per_km,
+    historic_brat_capacity_per_km,
+    brat_capacity_per_km,
+    avg_land_use_intens,
+    prop_dev_or_ag,
+    prop_fragmented,
+    geometry as geom
 FROM input_geom,
-    default.wbdhu10_cleaned allhu10
-LEFT JOIN default.lu_hutype
-    ON allhu10.hutype = lu_hutype.hutype_code
-LEFT JOIN rmeprojects_ranked rme
-    ON allhu10.huc10 = rme.huc10
-    AND rme.row_num = 1
+    rs_rpt.rme_huc10_rollup_vw
 WHERE {prefilter_condition} AND {intersects_condition}
 """
     aoi_query_to_local_parquet(
         query_str,
-        'ST_GeomFromBinary(allhu10.geometry)',
-        'allhu10.geometry_bbox',
+        'ST_GeomFromBinary(geometry)',
+        'geometry_bbox',
         query_gdf,
         output_path,
         querylabel="igo_huc10",
@@ -398,7 +406,9 @@ def get_and_process_aoi(
         save_meta_to_file(layerdefs, metadata_cache_path)
 
     # Retrieve table definitions
-    table_defs = get_igo_table_defs(layerdefs)
+    igo_table_defs = get_igo_table_defs(layerdefs[layerdefs["lakehouse_ref"] == 'default.raw_rme_pq2'])
+    huc10_table_defs = get_huc10_table_defs(layerdefs[layerdefs["lakehouse_ref"] == 'rs_rpt.rme_huc10_rollup_vw'])
+    table_defs = pd.concat([igo_table_defs, huc10_table_defs], ignore_index=True)
     # NOTE: only columns found in `table_defs` will be added, regardless of what is selected from Athena (in this case raw_rme_pq2);
     gpkg_path, source_projects_df = create_gpkg_igos_from_parquet(
         project_dir,

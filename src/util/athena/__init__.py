@@ -16,6 +16,7 @@ from .athena import (
     query_to_dataframe,
     query_to_dataframe_result,
     query_to_local_parquet,
+    remap_layer_ids,
     run_aoi_athena_query,
 )
 
@@ -30,6 +31,7 @@ __all__ = [
     "query_to_local_parquet",
     "aoi_query_to_local_parquet",
     "get_field_metadata_lakehouse_ref",
+    "remap_layer_ids",
     # legacy
     "get_field_metadata",
     "athena_select_to_dict",
