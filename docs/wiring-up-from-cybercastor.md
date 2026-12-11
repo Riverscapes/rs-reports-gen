@@ -1,8 +1,26 @@
 # Wiring up a report to use the inputs from cybercastor
 
-The `fargate-xxx.sh` scripts do the work.
+There is now **one** script: `scripts/automation/fargate-report.sh`. Cybercastor's
+`riverscapesReports` engine has a single task script (`riverscapes-report`), which
+runs it. The report is chosen by the `REPORT_TYPE` environment variable, and the
+front-end sends it.
+
+To add a report type, add one entry to `REPORTS` in `src/api/runReport.py`. No
+shell script and no change to cybercastor are needed. `tests/test_run_report_args.py`
+checks the entry against the old `fargate-rpt-*.sh` script it replaces.
 
 👉 See also `NEW_REPORTS.md` in monorepo
+
+## Adding a report type
+
+1. Add a `FargateReport` entry to `REPORTS` in `src/api/runReport.py`: the report
+   type the front-end sends, the module, and a function that builds the argv.
+2. Reuse `standard_args` when the report takes
+   `OUT INPUT_GEOJSON NAME --include_pdf --unit_system U`. Write a new builder when
+   it does not — see `watershed_args` for a report that takes a HUC id instead of a
+   geojson path.
+3. Add a fixture row to `tests/test_run_report_args.py` if the report reads a value
+   the other reports do not.
 
 ## What we get
 
