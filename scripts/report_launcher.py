@@ -11,9 +11,7 @@ will prompt for them interactively.
 from __future__ import annotations
 
 import logging
-import os
 import shlex
-import subprocess
 import sys
 import traceback
 from collections.abc import Iterable
@@ -23,8 +21,6 @@ from pathlib import Path
 
 import questionary
 from termcolor import colored
-
-from spatialite_bootstrap import prime_windows_spatialite
 
 BASE_PACKAGE = "reports"
 SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
@@ -111,21 +107,10 @@ def launch_report(entry: ReportEntry, extra_args: list[str]) -> int:
 
     module_path = entry.module_path
     src_path = str(SRC_ROOT)
-    prime_session = None
 
-    if entry.name == "rpt_igo_project":
-        if not extra_args:
-            raise ValueError("Missing required spatialite_path argument for rpt_igo_project")
-        try:
-            prime_session = prime_windows_spatialite(extra_args[0], strict=True)
-        except Exception as exc:
-            print(colored(f"Spatialite in-process preflight failed: {exc}", "yellow"))
-            print(colored("Falling back to isolated IGO runner for local compatibility.", "yellow"))
-            return _launch_igo_project_isolated(entry, extra_args)
-
-    # Now run the main() function of the selected report module.
     sys.argv = [module_path] + extra_args
-    sys.path.insert(0, src_path)
+    if src_path not in sys.path:
+        sys.path.insert(0, src_path)
 
     module = import_module(entry.module_path)
 
@@ -140,7 +125,7 @@ def launch_report(entry: ReportEntry, extra_args: list[str]) -> int:
         try:
             rerun = True
             while rerun:
-                result = module.main()
+                module.main()
                 # Now add a questionary input Y/n to decide if we want to rerun with the same parameters
                 rerun = questionary.confirm("Do you want to rerun the report with the same parameters?", default=False).ask()
             return 0
@@ -151,38 +136,9 @@ def launch_report(entry: ReportEntry, extra_args: list[str]) -> int:
             print(colored(f"Error running report: {exc}", "red"))
             traceback.print_exc()
             return 1
-        finally:
-            if prime_session is not None:
-                prime_session.close()
     else:
         print(colored(f"Module {entry.module_path} does not have a callable main() function.", "red"))
-        if prime_session is not None:
-            prime_session.close()
         return 1
-
-
-def _launch_igo_project_isolated(entry: ReportEntry, extra_args: list[str]) -> int:
-    """Run IGO in an isolated child process for environments where debug state interferes."""
-    wrapper_path = Path(__file__).resolve().parent / "run_igo_with_preload.py"
-    if not wrapper_path.exists():
-        raise FileNotFoundError(f"Missing local IGO wrapper script: {wrapper_path}")
-
-    child_env = dict(os.environ)
-    for key in list(child_env):
-        key_upper = key.upper()
-        if key_upper.startswith("PYDEVD_") or key_upper.startswith("DEBUGPY_"):
-            child_env.pop(key, None)
-        elif "PYDEVD" in key_upper or "DEBUGPY" in key_upper:
-            child_env.pop(key, None)
-    child_env.pop("PYTHONPATH", None)
-    child_env["PYTHONNOUSERSITE"] = "1"
-    cmd = [sys.executable, "-I", str(wrapper_path), *extra_args]
-
-    print(f"Launching report: {entry.display_name}")
-    print(f"Module path: {entry.module_path}")
-    print(f"Arguments: {' '.join(shlex.quote(arg) for arg in cmd)}")
-    completed = subprocess.run(cmd, env=child_env, check=False)
-    return completed.returncode
 
 
 def main() -> int:
