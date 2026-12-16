@@ -12,6 +12,13 @@ IFS=$'\n\t'
 NO_UI=true
 
 STAGE=${STAGE:-STAGING}
+# STAGE belongs to the platform: cybercastor writes the stage of the stack that runs this task, and
+# one cybercastor serves both environments, so it is PRODUCTION even for a report created in the
+# staging Data Exchange. The record and the files of this report live in the environment that
+# created it, and that arrives in REPORTS_STAGE. The runner reads that one first (see
+# api.lib.RSReportsAPI resolve_stage) and falls back to STAGE. Print both: the pair is the first
+# thing to read when an API lookup misses.
+REPORTS_STAGE=${REPORTS_STAGE:-$STAGE}
 
 cat <<'EOF'
  ____                       _
@@ -25,7 +32,8 @@ EOF
 echo "REPORT_ID: $REPORT_ID"
 echo "USER_ID: $USER_ID"
 echo "REPORT_TYPE: $REPORT_TYPE"
-echo "RSReports STAGE: $STAGE"
+echo "RSReports STAGE: $REPORTS_STAGE"
+echo "Platform STAGE: $STAGE"
 echo "Unit System: $UNIT_SYSTEM"
 echo "======================  Initial Disk space usage ======================="
 df -h
@@ -61,7 +69,7 @@ try || {
     "$OUTPUTS_DIR" \
     --user-id "$USER_ID" \
     --report-id "$REPORT_ID" \
-    --stage "$STAGE" \
+    --stage "$REPORTS_STAGE" \
     --log-only
   # Emergency Cleanup
   echo "<<REPORT PROCESS ENDED WITH AN ERROR>>\n\n"

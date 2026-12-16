@@ -302,7 +302,10 @@ class RSReport:
                 log.warning(f"CSS path {css_path} does not exist and will be skipped.")
         style_tag = f"<style>{css}</style>"
         now = datetime.now(UTC)
-        stage = os.getenv('STAGE', 'Unknown')
+        # The store this report's record lives in: the environment that created the report, not the
+        # platform's stage. Same rule as api.lib.RSReportsAPI.resolve_stage, read directly here
+        # because a util module does not import from api.
+        stage = os.getenv('REPORTS_STAGE') or os.getenv('STAGE', 'Unknown')
         # This is what is passed to each template
         report_context = {
             'report': {

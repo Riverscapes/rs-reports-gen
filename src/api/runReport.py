@@ -39,6 +39,7 @@ from typing import Any
 from rsxml.util import safe_makedirs
 
 from api.downloadInputs import download_inputs
+from api.lib.RSReportsAPI import resolve_stage
 from api.uploadOutputs import upload_outputs
 
 # =============================================================================
@@ -463,7 +464,7 @@ def main() -> None:
     api_key = env.get("API_TOKEN", "")
     user_id = env.get("USER_ID", "")
     report_id = env.get("REPORT_ID", "")
-    stage = env.get("STAGE") or "STAGING"
+    stage = resolve_stage() or "STAGING"
     for name, value in (("API_TOKEN", api_key), ("USER_ID", user_id), ("REPORT_ID", report_id)):
         if not value:
             print(f"No {name} supplied or found in environment as {name}", file=sys.stderr)

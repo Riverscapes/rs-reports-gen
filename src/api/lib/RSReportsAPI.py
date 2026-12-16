@@ -41,6 +41,22 @@ class RSReportsAPIException(Exception):
         super().__init__(self.message)
 
 
+def resolve_stage(explicit: str | None = None) -> str | None:
+    """The API stage to use: the report store's environment, not the platform's stage.
+
+    Cybercastor owns ``STAGE`` and writes the stage of the stack that runs the task into every
+    container. One cybercastor serves both environments, so that value is PRODUCTION even for a
+    report created in the staging Data Exchange.
+
+    The record and the files of a report live in the environment that created it, and the Data
+    Exchange names that environment in ``REPORTS_STAGE``. So ``REPORTS_STAGE`` wins. ``STAGE``
+    remains the fallback for a local run, and for a container built before ``REPORTS_STAGE``.
+    """
+    if explicit:
+        return explicit
+    return os.getenv("REPORTS_STAGE") or os.getenv("STAGE")
+
+
 class RSReportsAPI:
     """This class is a wrapper around the Riverscapes API. It handles authentication and provides a
     simple interface for making queries.

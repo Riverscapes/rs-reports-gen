@@ -11,7 +11,7 @@ import traceback
 from rsxml import Logger, dotenv
 
 from api.lib.file_utils import collect_output_files
-from api.lib.RSReportsAPI import RSReportsAPI
+from api.lib.RSReportsAPI import RSReportsAPI, resolve_stage
 from api.lib.upload import upload_files
 
 DEFAULT_UPLOAD_TIMEOUT = 900
@@ -50,14 +50,14 @@ def main() -> None:
     parser.add_argument("--user-id", help="User ID (falls back to USER_ID in environment).", type=str)
     parser.add_argument("--report-id", help="Report ID (falls back to REPORT_ID in environment).", type=str)
     parser.add_argument("--log-only", help="Just upload logs.", action="store_true", default=False)
-    parser.add_argument("--stage", help="API stage (falls back to STAGE in environment).", type=str)
+    parser.add_argument("--stage", help="API stage (falls back to REPORTS_STAGE, then STAGE, in the environment).", type=str)
 
     args = dotenv.parse_args_env(parser)
 
     api_key = args.api_key if args.api_key else os.getenv("API_TOKEN")
     user_id = args.user_id if args.user_id else os.getenv("USER_ID")
     report_id = args.report_id if args.report_id else os.getenv("REPORT_ID")
-    stage = args.stage if args.stage else os.getenv("STAGE")
+    stage = resolve_stage(args.stage)
 
     if not api_key:
         print("No API token supplied or found in environment as API_TOKEN")
@@ -69,7 +69,7 @@ def main() -> None:
         print("No Report ID supplied or found in environment as REPORT_ID")
         sys.exit(1)
     if not stage:
-        print("No stage supplied or found in environment as STAGE")
+        print("No stage supplied or found in environment as REPORTS_STAGE or STAGE")
         sys.exit(1)
 
     if not os.path.isdir(args.outputs_dir):

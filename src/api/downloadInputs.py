@@ -13,7 +13,7 @@ import requests
 from rsxml import Logger, dotenv
 from rsxml.util import safe_makedirs
 
-from api.lib.RSReportsAPI import RSReportsAPI
+from api.lib.RSReportsAPI import RSReportsAPI, resolve_stage
 
 
 def download_inputs(inputs_dir: str, api_key: str, user_id: str, report_id: str, stage: str):
@@ -87,7 +87,7 @@ def main():
     parser.add_argument('--api-key', help='(optional) API Token. If not supplied, will be read from .env as API_TOKEN', type=str)
     parser.add_argument('--user-id', help='(optional) User ID for the report. If not supplied, will be read from .env as USER_ID', type=str)
     parser.add_argument('--report-id', help='(optional) Report ID for the report. If not supplied, will be read from .env as REPORT_ID', type=str)
-    parser.add_argument('--stage', help='(optional) Stage for the report. If not supplied, will be read from .env as STAGE', type=str)
+    parser.add_argument('--stage', help='(optional) Stage for the report. If not supplied, will be read from the environment as REPORTS_STAGE, then STAGE', type=str)
 
     args = dotenv.parse_args_env(parser)
 
@@ -111,7 +111,7 @@ def main():
     log.setup(log_path=log_path, log_level=logging.DEBUG)
 
     try:
-        download_inputs(args.inputs_dir, api_key=api_key, user_id=user_id, report_id=report_id, stage=args.stage)
+        download_inputs(args.inputs_dir, api_key=api_key, user_id=user_id, report_id=report_id, stage=resolve_stage(args.stage))
         print("done")
         sys.exit(0)
 

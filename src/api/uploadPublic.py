@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 import traceback
 from pathlib import Path
@@ -15,7 +14,7 @@ from rsxml import Logger, dotenv
 from termcolor import colored
 
 from api.lib.file_utils import collect_output_files
-from api.lib.RSReportsAPI import RSReportsAPI
+from api.lib.RSReportsAPI import RSReportsAPI, resolve_stage
 from api.lib.upload import upload_files
 
 GLOBAL_USER_ID = 'GLOBAL'
@@ -148,15 +147,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs_dir", help="Directory containing output files to upload.", type=str, default=None)
     parser.add_argument("--index_json", help="Path to the index JSON file.", type=str, default=None)
-    parser.add_argument("--stage", help="API stage (falls back to STAGE in environment).", type=str)
+    parser.add_argument("--stage", help="API stage (falls back to REPORTS_STAGE, then STAGE, in the environment).", type=str)
     parser.add_argument("--report-id", help="Report ID (If none specified then it will walk you through creating a new report).", type=str, default=None)
 
     args = dotenv.parse_args_env(parser)
 
-    stage = args.stage if args.stage else os.getenv("STAGE")
+    stage = resolve_stage(args.stage)
 
     if not stage:
-        print("No stage supplied or found in environment as STAGE")
+        print("No stage supplied or found in environment as REPORTS_STAGE or STAGE")
         sys.exit(1)
 
     log = Logger("Upload Public Setup")

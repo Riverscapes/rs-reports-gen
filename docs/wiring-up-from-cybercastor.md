@@ -70,7 +70,9 @@ from: `/rs-reports-monorepo/packages/common-server/src/lib/Cybercastor.ts`
 const taskEnv = {
     USER_ID: user.id,
     REPORT_ID: report.id,
-    STAGE: ctx.config.stage.toUpperCase(),
+    REPORT_TYPE: reportType,
+    // The Data Exchange's own environment: the store that holds this report's record and files.
+    REPORTS_STAGE: ctx.config.stage.toUpperCase(),
     // Note: We use the same API key for contacting Cybercastor as we do from within Cybcercastor to update the data exchange
     API_TOKEN: ctx.config.cybercastor.apiToken,
     UNIT_SYSTEM: report.parameters?.unitSystem || 'SI', // default to metric
@@ -79,4 +81,19 @@ const taskEnv = {
     CLIMATE_ENGINE_API_KEY: ctx.config.climateEngine.apiKey,
   }
 ```
+
+### The two stages
+
+`STAGE` is the platform's. Cybercastor's `runTask` strips it from any caller's environment and
+writes the stage of its own stack
+(`cybercastor-monorepo/packages/common-server/src/aws/ecs.ts`). One cybercastor serves both
+environments, so a job created by the staging Data Exchange runs with `STAGE=PRODUCTION`.
+
+`REPORTS_STAGE` is the Data Exchange's. It names the environment that created the report, and that
+environment holds the report's record (`index.json`) and its files. `resolve_stage` in
+`src/api/lib/RSReportsAPI.py` reads `REPORTS_STAGE` first, then falls back to `STAGE`.
+
+Do not send `STAGE` from here. It is dropped before the container sees it, and a job record that
+shows it records what was sent, not what the container ran with. That difference cost a day of
+looking for a report that was in the other environment all along.
 
