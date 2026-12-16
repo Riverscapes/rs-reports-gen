@@ -249,6 +249,7 @@ def generate_igo_report(
     project_dir: Path,
     project_name: str,
     aoi_gdf: gpd.GeoDataFrame,
+    huc10_gdf: gpd.GeoDataFrame,
     parquet_source: Path,
     layerdefs: pd.DataFrame,
     source_project_list_df: pd.DataFrame,
@@ -264,7 +265,7 @@ def generate_igo_report(
     card_summary = compute_summary_statistics(report_df, aoi_gdf, unit_system=unit_system)
     flow_summary = report_df.flow_summary
     highlight_cards = build_highlight_cards(card_summary)
-    figures = build_igo_figures(aoi_gdf, flow_summary)
+    figures = build_igo_figures(aoi_gdf, huc10_gdf, flow_summary)
 
     source_projects_df = build_source_project_table(report_df, source_project_list_df=source_project_list_df)
 
@@ -418,6 +419,7 @@ def get_and_process_aoi(
         aoi_gdf,
         table_defs,
     )
+    huc10_gdf = gpd.read_file(gpkg_path, layer="huc10")
     create_igos_project(project_dir, project_name, gpkg_path, log_path, aoi_gdf)
     # column_meta
     field_metadata_to_file(project_dir / 'column_metadata.csv', table_defs)
@@ -426,6 +428,7 @@ def get_and_process_aoi(
         project_dir,
         project_name,
         aoi_gdf,
+        huc10_gdf,
         raw_rme_parquet_source,
         layerdefs,
         source_project_list_df=source_projects_df,

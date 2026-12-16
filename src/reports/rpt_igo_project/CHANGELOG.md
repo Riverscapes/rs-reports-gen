@@ -2,7 +2,9 @@
 
 ## Version 0
 
-Internal use only
+### Version 0.5.2 2026-12
+
+* improvements to map in html report
 
 ### Version 0.5.1 2026-12
 
