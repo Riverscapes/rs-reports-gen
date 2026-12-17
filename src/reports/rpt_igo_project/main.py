@@ -3,6 +3,7 @@
 # Standard library imports
 import argparse
 import logging
+import os
 import shutil
 import sys
 import traceback
@@ -29,7 +30,14 @@ from reports.rpt_igo_project.rawrme_to_igos_project import create_gpkg_igos_from
 
 # Local imports
 from util import prepare_gdf_for_athena
-from util.athena import aoi_query_to_local_parquet, get_field_metadata_lakehouse_ref, remap_layer_ids
+from util.athena import (
+    REPORTS_AOI_VIEW,
+    aoi_query_to_local_parquet,
+    aoi_query_to_local_parquet_from_view,
+    get_field_metadata_lakehouse_ref,
+    remap_layer_ids,
+    resolve_reports_aoi_keys,
+)
 from util.html import RSReport
 from util.html.table import render_table
 from util.pandas import load_meta_from_file, save_meta_to_file
@@ -181,8 +189,27 @@ def _fetch_layerdefs() -> pd.DataFrame:
     return remap_layer_ids(layerdefs, LAKEHOUSE_TO_LAYERID)
 
 
-def _query_raw_rme_data(query_gdf: gpd.GeoDataFrame, output_path: Path) -> None:
-    """Run the raw_rme AOI query and stage parquet output."""
+def _resolve_aoi_keys(log: Logger) -> tuple[str, str, str] | None:
+    """Resolve the report AOI view keys, or ``None`` when the local geometry override is requested.
+
+    The report runner always supplies ``REPORTS_STAGE``/``USER_ID``/``REPORT_ID``, so the view is
+    the default. ``IGO_AOI_SOURCE=local_simplified`` is an explicit developer override for local
+    runs against example AOI files that are not report inputs in S3.
+    """
+    if os.getenv("IGO_AOI_SOURCE", "").strip().lower() == "local_simplified":
+        log.info("IGO_AOI_SOURCE=local_simplified: embedding the local AOI geometry instead of reading the report input view")
+        return None
+    aoi_keys = resolve_reports_aoi_keys()
+    log.info(f"Reading AOI from {REPORTS_AOI_VIEW} for reports_stage={aoi_keys[0]} user_id={aoi_keys[1]} report_id={aoi_keys[2]}")
+    return aoi_keys
+
+
+def _query_raw_rme_data(query_gdf: gpd.GeoDataFrame | None, output_path: Path, aoi_keys: tuple[str, str, str] | None = None) -> None:
+    """Run the raw_rme AOI query and stage parquet output.
+
+    When ``aoi_keys`` is supplied the AOI comes from the report input view; otherwise the local
+    (possibly simplified) geometry is embedded in the query.
+    """
     fields_we_need = (
         "ST_AsBinary(ST_POINT(longitude, latitude)) AS geom, "
         "dep.name AS source_project_name, dep.created_on_date AS source_project_created_on, "
@@ -199,11 +226,28 @@ def _query_raw_rme_data(query_gdf: gpd.GeoDataFrame, output_path: Path) -> None:
         "brat_opportunity, brat_limitation, brat_complex_size, brat_hist_complex_size, dam_setting, rme_project_id"
     )
     query_str = f"SELECT {fields_we_need} FROM input_geom, raw_rme_pq2 LEFT JOIN default.data_exchange_projects dep ON raw_rme_pq2.rme_project_id = dep.project_id WHERE {{prefilter_condition}} AND {{intersects_condition}}"
-    aoi_query_to_local_parquet(query_str, 'ST_GeomFromBinary(dgo_geom)', 'dgo_geom_bbox', query_gdf, output_path, querylabel="igo_raw_rme")
+    if aoi_keys:
+        aoi_query_to_local_parquet_from_view(
+            query_str,
+            'ST_GeomFromBinary(dgo_geom)',
+            'dgo_geom_bbox',
+            output_path,
+            reports_stage=aoi_keys[0],
+            user_id=aoi_keys[1],
+            report_id=aoi_keys[2],
+            aoi_gdf=query_gdf,
+            querylabel="igo_raw_rme",
+        )
+    else:
+        aoi_query_to_local_parquet(query_str, 'ST_GeomFromBinary(dgo_geom)', 'dgo_geom_bbox', query_gdf, output_path, querylabel="igo_raw_rme")
 
 
-def _query_huc10_data(query_gdf: gpd.GeoDataFrame, output_path: Path) -> None:
-    """Run HUC10 AOI query and stage one row per HUC10 with latest source project info."""
+def _query_huc10_data(query_gdf: gpd.GeoDataFrame | None, output_path: Path, aoi_keys: tuple[str, str, str] | None = None) -> None:
+    """Run HUC10 AOI query and stage one row per HUC10 with latest source project info.
+
+    When ``aoi_keys`` is supplied the AOI comes from the report input view; otherwise the local
+    (possibly simplified) geometry is embedded in the query.
+    """
     # NOTE: `with input_geom as (...)` will be prepended to this querystring
     query_str = """
 SELECT
@@ -235,14 +279,27 @@ FROM input_geom,
     rs_rpt.rme_huc10_rollup_vw
 WHERE {prefilter_condition} AND {intersects_condition}
 """
-    aoi_query_to_local_parquet(
-        query_str,
-        'ST_GeomFromBinary(geometry)',
-        'geometry_bbox',
-        query_gdf,
-        output_path,
-        querylabel="igo_huc10",
-    )
+    if aoi_keys:
+        aoi_query_to_local_parquet_from_view(
+            query_str,
+            'ST_GeomFromBinary(geometry)',
+            'geometry_bbox',
+            output_path,
+            reports_stage=aoi_keys[0],
+            user_id=aoi_keys[1],
+            report_id=aoi_keys[2],
+            aoi_gdf=query_gdf,
+            querylabel="igo_huc10",
+        )
+    else:
+        aoi_query_to_local_parquet(
+            query_str,
+            'ST_GeomFromBinary(geometry)',
+            'geometry_bbox',
+            query_gdf,
+            output_path,
+            querylabel="igo_huc10",
+        )
 
 
 def generate_igo_report(
@@ -387,20 +444,25 @@ def get_and_process_aoi(
         safe_makedirs(str(staging_root))
         safe_makedirs(str(raw_rme_parquet_source))
         safe_makedirs(str(huc10_parquet_source))
-        # use shape to query Athena
-        query_gdf, simplification_results = prepare_gdf_for_athena(aoi_gdf)
-        if not simplification_results.success:
-            raise ValueError("Unable to simplify input geometry sufficiently to insert into Athena query")
-        if simplification_results.simplified:
-            log.warning(
-                f"""Input polygon was simplified using tolerance of {simplification_results.tolerance_m} metres for the purpose of intersecting with DGO geometries in the database. 
-                If you require a higher precision extract, please contact support@riverscapes.freshdesk.com."""
-            )
+        aoi_keys = _resolve_aoi_keys(log)
+        query_gdf = None
+        if aoi_keys is None:
+            # Local developer override: embed the (possibly simplified) AOI geometry in the query.
+            query_gdf, simplification_results = prepare_gdf_for_athena(aoi_gdf)
+            if not simplification_results.success:
+                raise ValueError("Unable to simplify input geometry sufficiently to insert into Athena query")
+            if simplification_results.simplified:
+                log.warning(
+                    f"""Input polygon was simplified using tolerance of {simplification_results.tolerance_m} metres for the purpose of intersecting with DGO geometries in the database. 
+                    If you require a higher precision extract, please contact support@riverscapes.freshdesk.com."""
+                )
+        else:
+            query_gdf = aoi_gdf
         log.info(f"Running AOI queries and writing staged Parquet output under {staging_root}")
         with ThreadPoolExecutor(max_workers=3) as executor:
             layerdefs_future = executor.submit(_fetch_layerdefs)
-            raw_rme_future = executor.submit(_query_raw_rme_data, query_gdf, raw_rme_parquet_source)
-            huc10_future = executor.submit(_query_huc10_data, query_gdf, huc10_parquet_source)
+            raw_rme_future = executor.submit(_query_raw_rme_data, query_gdf, raw_rme_parquet_source, aoi_keys)
+            huc10_future = executor.submit(_query_huc10_data, query_gdf, huc10_parquet_source, aoi_keys)
             raw_rme_future.result()
             huc10_future.result()
             layerdefs = layerdefs_future.result()

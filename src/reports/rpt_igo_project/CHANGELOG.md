@@ -2,9 +2,14 @@
 
 ## Version 0
 
+### Version 0.6.0 2026-12
+
+* read the AOI geometry from the Athena view `rs_rpt.reports_user_input_geo_vw` instead of embedding a simplified geometry in the query, so complex AOIs are no longer simplified
+* `IGO_AOI_SOURCE=local_simplified` keeps the previous local-geometry behaviour for development
+
 ### Version 0.5.3 2026-12
 
-* Fix bar-chart labels being cut off when a permanence slice is empty - GH issue #205
+ * Fix bar-chart labels being cut off when a permanence slice is empty - GH issue #205
 
 ### Version 0.5.2 2026-12
 
