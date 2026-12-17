@@ -85,6 +85,20 @@ Current runner already exports/uses `USER_ID`, `REPORT_ID`, `REPORTS_STAGE`:
 
 For POC, no runner change is required except optional explicit logging of selected AOI source mode.
 
+### D. Local development
+
+`rsxml.dotenv.parse_args_env` only substitutes `{env:VAR}` placeholders in argparse defaults; it does
+**not** populate `os.environ`. So `.env` reaches the report only when the process environment is set
+for it:
+
+- VS Code launch configs (`.vscode/launch.json`) use `envFile: ${workspaceFolder}/.env`, so the
+  Report Launcher and the download/upload configs do populate the environment.
+- A bare `uv run python -m reports.rpt_igo_project.main ...` from a terminal does not read `.env`.
+
+To run locally against the view, set `REPORTS_STAGE`, `USER_ID`, and `REPORT_ID` in the process
+environment (or use a VS Code launch config). To run locally against a local example AOI file
+instead, set `IGO_AOI_SOURCE=local_simplified`.
+
 ## Rollout plan
 
 ## Phase 1 — POC (IGO only)
@@ -164,14 +178,14 @@ Because input objects are pruned after ~7 days, query volume and table cardinali
 
 ## Tracking checklist
 
-- [ ] Add shared AOI-from-GeoJSON Athena helper(s)
-- [ ] Integrate AOI lookup from `rs_rpt.reports_user_input_geo_vw`
-- [ ] Set view-backed AOI lookup as IGO default
-- [ ] Wire raw_rme query path
-- [ ] Wire huc10 query path
-- [ ] Add targeted unit tests
+- [x] Add shared AOI-from-GeoJSON Athena helper(s)
+- [x] Integrate AOI lookup from `rs_rpt.reports_user_input_geo_vw`
+- [x] Set view-backed AOI lookup as IGO default
+- [x] Wire raw_rme query path
+- [x] Wire huc10 query path
+- [x] Add targeted unit tests
 - [ ] Add/adjust smoke test scenario for FeatureCollection AOI
-- [ ] Add changelog entries for IGO and utility change
+- [x] Add changelog entries for IGO and utility change
 - [ ] Staging validation run
 - [ ] Production rollout
 - [ ] Cross-report adoption plan
