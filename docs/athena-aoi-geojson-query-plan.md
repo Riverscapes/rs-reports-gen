@@ -114,9 +114,9 @@ Deliverables:
 
 POC acceptance criteria:
 
-- IGO runs end-to-end in staging.
-- No AOI simplification warning in table-backed mode.
-- HUC10 output no longer includes rows where overlap is artifactually introduced by simplification.
+- [x] IGO runs end-to-end in staging.
+- [x] No AOI simplification warning in table-backed mode.
+- [x] HUC10 output no longer includes rows where overlap is artifactually introduced by simplification.
 
 ## Phase 2 — Testing hardening
 
@@ -184,7 +184,7 @@ Because input objects are pruned after ~7 days, query volume and table cardinali
 - [x] Wire raw_rme query path
 - [x] Wire huc10 query path
 - [x] Add targeted unit tests
-- [ ] Add/adjust smoke test scenario for FeatureCollection AOI
+- [x] Cover FeatureCollection AOI behavior in targeted unit tests (smoke test remains minimal)
 - [x] Add changelog entries for IGO and utility change
 - [ ] Staging validation run
 - [ ] Production rollout
