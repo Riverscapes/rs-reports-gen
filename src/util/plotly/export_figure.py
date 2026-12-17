@@ -159,8 +159,13 @@ def _map_traces_to_geo(fig: go.Figure) -> go.Figure | None:
                                 _extrude_bbox(lon, lat)
             converted = True
         elif tr.type in ("scattermap", "scattermapbox", "densitymapbox"):
-            lons = list(d.get("lon") or [])
-            lats = list(d.get("lat") or [])
+            # lon/lat are ndarrays when the figure was built from pandas
+            # columns (every report map is), and an ndarray is not
+            # boolean-evaluable, so "or []" raises here — the same trap
+            # guarded against for `locations` above.
+            lon_vals, lat_vals = d.get("lon"), d.get("lat")
+            lons = list(lon_vals) if lon_vals is not None else []
+            lats = list(lat_vals) if lat_vals is not None else []
             if not lons or not lats:
                 continue
             new_fig.add_trace(
@@ -218,13 +223,22 @@ def _write_map_geo_fallback(fig: go.Figure, img_path: Path, timeout_s: int = 120
 
     Returns ``True`` if a fallback snapshot was written, ``False`` otherwise
     (figure isn't a map, or the fallback render also failed)."""
-    geo_fig = _map_traces_to_geo(fig)
+    log = Logger("Export fig")
+    # Building the snapshot is part of the fallback: a converter bug here used
+    # to escape export_figure entirely and fail the whole report, which is the
+    # opposite of degrading.
+    try:
+        geo_fig = _map_traces_to_geo(fig)
+    except Exception as e:  # noqa: BLE001 - fallback; caller degrades
+        log.error(f"Could not build WebGL-free geo snapshot for {img_path}: {e}")
+        return False
     if geo_fig is None:
         return False
     try:
         write_image_with_timeout(geo_fig, img_path, timeout_s=timeout_s)
         return True
-    except (KaleidoError, TimeoutError, RuntimeError):  # noqa: BLE001 - fallback; caller degrades
+    except Exception as e:  # noqa: BLE001 - fallback; caller degrades
+        log.error(f"WebGL-free geo snapshot failed for {img_path}: {e}")
         return False
 
 

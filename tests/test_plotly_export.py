@@ -193,6 +193,49 @@ class TestMapGeoFallback:
     def test_non_map_figure_returns_none(self):
         assert EXPORT_MODULE._map_traces_to_geo(_tiny_fig()) is None
 
+    def _pandas_backed_map_fig(self):
+        """The shape production actually builds: lon/lat come from a GeoDataFrame
+        column, so Plotly stores them as ndarrays, not plain lists."""
+        import pandas as pd
+
+        fig = go.Figure()
+        fig.add_trace(
+            go.Scattermap(
+                lon=pd.Series([-116.5, -114.0, -116.5]),
+                lat=pd.Series([44.5, 46.5, 46.5]),
+                mode="markers",
+                name="PBR Projects",
+                marker={"size": 10},
+            )
+        )
+        fig.add_trace(go.Scattermap(lon=[-117.0, None, -111.0], lat=[44.0, None, 47.0], mode="lines", name="AOI"))
+        return fig
+
+    def test_map_traces_to_geo_accepts_ndarray_lon_lat(self):
+        """Regression: `d.get("lon") or []` raised "truth value of an array is
+        ambiguous" for ndarray lon/lat, so the WebGL fallback crashed."""
+        geo = EXPORT_MODULE._map_traces_to_geo(self._pandas_backed_map_fig())
+        assert geo is not None
+        assert "scattergeo" in [t.type for t in geo.data]
+
+    def test_export_figure_degrades_on_pandas_backed_map(self, monkeypatch, tmp_path):
+        """End-to-end: a WebGL failure on a pandas-backed map must fall back to
+        the geo snapshot, not abort the report (the PBR Explorer bug)."""
+        calls = {"n": 0}
+
+        def fail_then_fallback(fig, img_path, timeout_s=120):  # noqa: ARG001
+            calls["n"] += 1
+            if calls["n"] <= 3:
+                raise KaleidoError(0, "Error 525: Failed to initialize WebGL")
+            img_path.write_text("geo fallback", encoding="utf-8")
+
+        monkeypatch.setattr(EXPORT_MODULE, "write_image_with_timeout", fail_then_fallback)
+        monkeypatch.setattr(EXPORT_MODULE.time, "sleep", lambda _s: None)
+
+        frag = export_figure(self._pandas_backed_map_fig(), tmp_path, "map", "svg", report_dir=tmp_path)
+        assert frag == '<img src="map.svg">'
+        assert (tmp_path / "map.svg").read_text(encoding="utf-8") == "geo fallback"
+
     def test_geo_fallback_writes_file_on_success(self, monkeypatch, tmp_path):
         def fake_write(fig, img_path, timeout_s=120):  # noqa: ARG001
             img_path.write_text("geo svg", encoding="utf-8")
