@@ -102,6 +102,7 @@ import csv
 import gzip
 import io
 import json
+import os
 import re
 import tempfile
 import time
@@ -136,6 +137,10 @@ ATHENA_WORKGROUP = "primary"
 # NEVER let this drift: every Athena/S3 call in this module must go through get_boto3_session().
 AWS_REGION = "us-west-2"
 DEFAULT_FLAT_BBOX_COLUMNS = ("bbox_xmin", "bbox_ymin", "bbox_xmax", "bbox_ymax")
+
+# AOI geometry for a report run comes from this view, keyed by the ids the report runner already has.
+REPORTS_AOI_VIEW = "rs_rpt.reports_user_input_geo_vw"
+REPORTS_STAGES = ("STAGING", "PRODUCTION")
 ATHENA_CACHE_SETTINGS: "AthenaCacheSettings" = {
     "max_cache_seconds": 7200,
     "max_cache_query_inspections": 150,
@@ -1110,6 +1115,150 @@ def _resolve_bbox_condition(
         return generate_sql_bbox_where_condition_for_bounds_columns(aoi_gdf, xmin_col, ymin_col, xmax_col, ymax_col)
 
     return generate_sql_bbox_where_condition_for_bounds(aoi_gdf, geom_bbox_field)
+
+
+# ===== Report AOI from the input GeoJSON view =====
+
+
+def resolve_reports_stage(stage: str | None = None) -> str:
+    """Return the validated ``REPORTS_STAGE``, failing fast on a missing or unknown value.
+
+    Created by copilot.
+    """
+    value = (stage or os.getenv("REPORTS_STAGE") or "").strip().upper()
+    if value not in REPORTS_STAGES:
+        raise ValueError(f"REPORTS_STAGE must be one of {REPORTS_STAGES}, got {value!r}")
+    return value
+
+
+def resolve_reports_aoi_keys() -> tuple[str, str, str]:
+    """Return ``(reports_stage, user_id, report_id)`` from the environment, failing fast.
+
+    Created by copilot.
+    """
+    reports_stage = resolve_reports_stage()
+    user_id = (os.getenv("USER_ID") or "").strip()
+    report_id = (os.getenv("REPORT_ID") or "").strip()
+    if not user_id or not report_id:
+        raise ValueError("USER_ID and REPORT_ID must be set to look up the report AOI from Athena")
+    return reports_stage, user_id, report_id
+
+
+def build_reports_aoi_cte(
+    reports_stage: str,
+    user_id: str,
+    report_id: str,
+    view_name: str = REPORTS_AOI_VIEW,
+) -> str:
+    """Build the ``input_geom`` CTE that reads the run's AOI from the report input view.
+
+    The view holds one row per report run, so this resolves to a single AOI geometry and its
+    bounding box. Created by copilot.
+    """
+    return (
+        "WITH input_geom AS ("
+        "SELECT ST_GeomFromBinary(geom_wkb) AS geom, bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax "
+        f"FROM {view_name} "
+        f"WHERE reports_stage = '{reports_stage}' AND user_id = '{user_id}' AND report_id = '{report_id}' "
+        "LIMIT 1"
+        ") "
+    )
+
+
+def _view_bbox_prefilter(
+    geom_bbox_field: str | None,
+    geom_bbox_columns: tuple[str, str, str, str] | None,
+) -> str:
+    """Prefilter comparing each data row's bounding box against the AOI bbox from the view.
+
+    Created by copilot.
+    """
+    if geom_bbox_columns is not None:
+        if len(geom_bbox_columns) != 4:
+            raise ValueError("geom_bbox_columns must contain exactly four items: (xmin, ymin, xmax, ymax)")
+        xmin_col, ymin_col, xmax_col, ymax_col = geom_bbox_columns
+    elif geom_bbox_field:
+        xmin_col, ymin_col, xmax_col, ymax_col = (
+            f"{geom_bbox_field}.xmin",
+            f"{geom_bbox_field}.ymin",
+            f"{geom_bbox_field}.xmax",
+            f"{geom_bbox_field}.ymax",
+        )
+    else:
+        xmin_col, ymin_col, xmax_col, ymax_col = DEFAULT_FLAT_BBOX_COLUMNS
+
+    return (
+        f"{xmax_col} >= input_geom.bbox_xmin AND {xmin_col} <= input_geom.bbox_xmax "
+        f"AND {ymax_col} >= input_geom.bbox_ymin AND {ymin_col} <= input_geom.bbox_ymax"
+    )
+
+
+def prepare_aoi_query_from_view(
+    querystr: str,
+    geom_field_expression: str,
+    geom_bbox_field: str | None,
+    *,
+    reports_stage: str,
+    user_id: str,
+    report_id: str,
+    view_name: str = REPORTS_AOI_VIEW,
+    geom_bbox_columns: tuple[str, str, str, str] | None = None,
+    aoi_gdf: gpd.GeoDataFrame | None = None,
+) -> str:
+    """Build a spatial query whose AOI comes from the report input view instead of embedded WKB.
+
+    Same template contract as :func:`prepare_aoi_query`, except the ``input_geom`` CTE is read
+    from ``view_name`` by ``reports_stage``/``user_id``/``report_id``. The AOI geometry is never
+    embedded in the query text, so no simplification is needed.
+
+    When ``aoi_gdf`` is provided, the bbox prefilter uses local literal bounds (same pattern as
+    ``prepare_aoi_query``) while geometry still comes from the view. This keeps planner-friendly
+    constant predicates without embedding AOI geometry text.
+    """
+    if aoi_gdf is not None:
+        prefilter_condition = _resolve_bbox_condition(aoi_gdf, geom_bbox_field, geom_bbox_columns)
+    else:
+        prefilter_condition = _view_bbox_prefilter(geom_bbox_field, geom_bbox_columns)
+    intersects_condition = f"ST_Intersects({geom_field_expression}, input_geom.geom) AND ST_Area(ST_Intersection({geom_field_expression},input_geom.geom)) > 0"
+    cte = build_reports_aoi_cte(reports_stage, user_id, report_id, view_name)
+    return cte + querystr.format(
+        prefilter_condition=prefilter_condition,
+        intersects_condition=intersects_condition,
+    )
+
+
+def aoi_query_to_local_parquet_from_view(
+    querystr: str,
+    geom_field_expression: str,
+    geom_bbox_field: str | None,
+    local_path: Path,
+    *,
+    reports_stage: str,
+    user_id: str,
+    report_id: str,
+    view_name: str = REPORTS_AOI_VIEW,
+    geom_bbox_columns: tuple[str, str, str, str] | None = None,
+    aoi_gdf: gpd.GeoDataFrame | None = None,
+    querylabel: str = "aoi_query",
+) -> None:
+    """Run a view-backed AOI query and save the results as local Parquet files.
+
+    Created by copilot.
+    """
+    log = Logger("AOI Query to Local PQ (view)")
+    fullquerystr = prepare_aoi_query_from_view(
+        querystr,
+        geom_field_expression,
+        geom_bbox_field,
+        reports_stage=reports_stage,
+        user_id=user_id,
+        report_id=report_id,
+        view_name=view_name,
+        geom_bbox_columns=geom_bbox_columns,
+        aoi_gdf=aoi_gdf,
+    )
+    query_to_local_parquet(fullquerystr, local_path, querylabel)
+    log.info(f"Successfully unloaded data for AOI to {local_path}")
 
 
 def run_aoi_athena_query(

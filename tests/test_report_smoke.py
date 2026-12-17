@@ -28,6 +28,9 @@ REPORTS = [
         "expected_files": ["README.md", "column_metadata.csv", "project.rs.xml", "outputs/riverscape_metrics.gpkg"],
         "construct_args": lambda module, inp, out: [sys.executable, "-m", module, os.environ.get("SPATIALITE_PATH", "MISSING_SPATIALITE"), str(out), str(inp), "TestProject"],
         "requires_spatialite": True,
+        # The example AOIs are local files, not report inputs in S3, so the report must embed the
+        # local geometry instead of looking the AOI up in the report input view.
+        "env": {"IGO_AOI_SOURCE": "local_simplified"},
     },
     {
         "name": "Rivers Need Space",
@@ -167,7 +170,8 @@ def test_report_smoke(report, input_file, tmp_path):
     # Run the CLI
     # We do NOT capture output so that it streams to the console (visible with -s).
     # This provides the "intermediate feedback" requesting during long runs.
-    result = subprocess.run(cli_args, capture_output=False, text=True, check=False)
+    env = {**os.environ, **report.get("env", {})}
+    result = subprocess.run(cli_args, capture_output=False, text=True, check=False, env=env)
 
     # Check for success
     if result.returncode != 0:
