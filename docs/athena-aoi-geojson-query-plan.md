@@ -184,7 +184,7 @@ Because input objects are pruned after ~7 days, query volume and table cardinali
 - [x] Wire raw_rme query path
 - [x] Wire huc10 query path
 - [x] Add targeted unit tests
-- [x] Cover FeatureCollection AOI behavior in targeted unit tests (smoke test remains minimal)
+- [ ] Add/adjust smoke test scenario for FeatureCollection AOI
 - [x] Add changelog entries for IGO and utility change
 - [ ] Staging validation run
 - [ ] Production rollout
