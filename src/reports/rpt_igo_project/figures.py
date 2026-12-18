@@ -23,6 +23,15 @@ HUC10_COVERAGE_COLORSCALE = [
     [1.0, "#08306b"],
 ]
 
+# Half-width of a bottom axis label, in percent of the 0-100 axis, reserved at each
+# edge of the flow-breakdown chart. The widest label ("Non-perennial", ~77 px) spans
+# about 10 percent of the report's ~790 px column; 6 percent keeps a centred box clear
+# of the edge. A label whose slice is narrower than 2 * this margin is not wide enough
+# to hold a centred box, so it anchors to the nearest boundary instead. A centred box
+# at the boundary is clipped by the plotly SVG viewport because margin.l == 0, so the
+# anchor must move, not the axis range.
+_LABEL_EDGE_MARGIN_PCT = 6.0
+
 
 def _append_line_geometry_coords(geom: object, lons: list[float | None], lats: list[float | None]) -> None:
     """Append line-geometry coordinates to Plotly lon/lat arrays.
@@ -115,12 +124,17 @@ def _metric_value_format(value: float, unit: str) -> str:
     return f"{value:,.2f}"
 
 
-def flow_breakdown_chart(metric_name: str, metric_data: dict[str, float | str]) -> go.Figure:
+def flow_breakdown_chart(metric_name: str, metric_data: dict[str, float | str] | None) -> go.Figure:
     """Create a single stacked horizontal permanence breakdown bar chart.
+
+    A ``None`` metric_data is treated as an empty mapping so the chart still
+    renders (both slices zero-length, both labels anchored to a boundary).
 
     Created 2026-08-18.
     Created by copilot.
     """
+    if metric_data is None:
+        metric_data = {}
     perennial = float(metric_data.get("perennial", 0.0))
     non_perennial = float(metric_data.get("non_perennial", 0.0))
     total = float(metric_data.get("total", 0.0))
@@ -165,26 +179,40 @@ def flow_breakdown_chart(metric_name: str, metric_data: dict[str, float | str]) 
         )
     )
 
+    # Centre each label on its slice, but anchor it to the nearest boundary when the
+    # slice is too thin to hold a centred box. Without this, a zero-length slice (for
+    # example no perennial reach in the AOI) places the label on x=0 with a centred
+    # anchor, so half the box sits outside the plot and is cut off.
+    per_x = per_pct / 2
+    per_xanchor = "center"
+    if per_pct < 2 * _LABEL_EDGE_MARGIN_PCT:
+        per_x, per_xanchor = 0.0, "left"
+
+    non_x = per_pct + (non_pct / 2)
+    non_xanchor = "center"
+    if non_pct < 2 * _LABEL_EDGE_MARGIN_PCT:
+        non_x, non_xanchor = 100.0, "right"
+
     fig.add_annotation(
-        x=per_pct / 2,
+        x=per_x,
         y=0.92,
         xref="x",
         yref="paper",
         text=f"Perennial<br>{per_value_label}{unit_suffix}<br>{per_pct:.0f}%",
         showarrow=False,
-        xanchor="center",
+        xanchor=per_xanchor,
         yanchor="bottom",
         align="center",
         font={"size": 12},
     )
     fig.add_annotation(
-        x=per_pct + (non_pct / 2),
+        x=non_x,
         y=0.92,
         xref="x",
         yref="paper",
         text=f"Non-perennial<br>{non_value_label}{unit_suffix}<br>{non_pct:.0f}%",
         showarrow=False,
-        xanchor="center",
+        xanchor=non_xanchor,
         yanchor="bottom",
         align="center",
         font={"size": 12},

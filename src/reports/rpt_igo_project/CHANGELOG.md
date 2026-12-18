@@ -2,6 +2,10 @@
 
 ## Version 0
 
+### Version 0.5.3 2026-12
+
+* Fix bar-chart labels being cut off when a permanence slice is empty - GH issue #205
+
 ### Version 0.5.2 2026-12
 
 * improvements to map in html report
