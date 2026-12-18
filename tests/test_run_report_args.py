@@ -39,6 +39,10 @@ APPEND_PATTERN = r'if \[\[ "\$(\w+)" == "true" \]\]; then\s*CMD\+=\((.*?)\)'
 OUTPUTS_DIR = Path("/usr/local/data/output")
 INPUTS_DIR = Path("/usr/local/data/inputs")
 
+# The debug report is a test tool with no legacy fargate-rpt-*.sh script. It is a
+# valid report type, but it is not one of the thirteen the migration pinned.
+DEBUG_MODULE = "reports.rpt_debug_failure.main"
+
 INDEX_JSON: dict[str, Any] = {
     "name": "Fixture Report",
     "parameters": {"guessedName": "Guessed Name", "unitSystem": "imperial"},
@@ -119,15 +123,19 @@ def script_argv() -> dict[str, tuple[str, list[str]]]:
 
 
 def test_the_old_scripts_are_the_specification() -> None:
-    """Thirteen scripts, and one registry entry for each report module."""
+    """Thirteen scripts, and a registry entry for each of their report modules."""
     scripts = sorted(path.name for path in AUTOMATION_DIR.glob("fargate-rpt-*.sh"))
     assert len(scripts) == 13, scripts
-    assert sorted({spec.module for spec in REPORTS.values()}) == sorted({_script_argv(path)[0] for path in sorted(AUTOMATION_DIR.glob("fargate-rpt-*.sh"))})
+    script_modules = {_script_argv(path)[0] for path in sorted(AUTOMATION_DIR.glob("fargate-rpt-*.sh"))}
+    registry_modules = {spec.module for spec in REPORTS.values()}
+    # A report type may be added without a legacy script (rpt-debug-failure is one),
+    # but every legacy script must still be matched by a registry entry.
+    assert script_modules <= registry_modules, sorted(script_modules - registry_modules)
 
 
-@pytest.mark.parametrize("report_type", report_types())
+@pytest.mark.parametrize("report_type", [name for name in report_types() if REPORTS[name].module != DEBUG_MODULE])
 def test_argv_matches_the_old_script(report_type: str, script_argv: dict[str, tuple[str, list[str]]]) -> None:
-    """The registry builds exactly the argv its script built, for all 13 types."""
+    """The registry builds exactly the argv its script built, for all 13 legacy types."""
     spec = REPORTS[report_type]
     script_name, expected = script_argv[spec.module]
     assert spec.build_args(_context()) == expected, f"{report_type} no longer matches {script_name}"
@@ -136,7 +144,7 @@ def test_argv_matches_the_old_script(report_type: str, script_argv: dict[str, tu
 def test_report_types_are_unique_modules() -> None:
     """No two report types may share a module, or the join above would hide one."""
     modules = [spec.module for spec in REPORTS.values()]
-    assert len(modules) == len(set(modules)) == 13
+    assert len(modules) == len(set(modules)) == 14
 
 
 def test_unknown_report_type_exits_non_zero_and_lists_the_valid_values() -> None:
@@ -156,7 +164,7 @@ def test_unknown_report_type_exits_non_zero_and_lists_the_valid_values() -> None
         assert name in output
 
     # And the message itself lists them, in a stable order.
-    assert unknown_report_type_message("nope").count("- ") == 13
+    assert unknown_report_type_message("nope").count("- ") == 14
 
 
 def test_generic_script_calls_the_runner_and_keeps_the_container_contract() -> None:

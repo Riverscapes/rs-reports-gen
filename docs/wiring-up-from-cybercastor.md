@@ -82,3 +82,22 @@ const taskEnv = {
     CLIMATE_ENGINE_API_KEY: ctx.config.climateEngine.apiKey,
   }
 ```
+
+## Testing the failure handling: `rpt-debug-failure`
+
+`rpt-debug-failure` is a report that fails on purpose. Use it to test the paths
+that only run when a container dies: the logs-only upload, the shell wrapper's
+fallback, the CloudWatch log capture and the bug database.
+
+It takes the failure to simulate as a parameter, in this order of precedence:
+
+1. `--failure MODE` on the command line.
+2. `DEBUG_FAILURE_MODE` in the environment.
+3. `parameters.failureMode` in `index.json`.
+4. `generic`.
+
+`DEBUG_FAILURE_MODE` is not in `taskEnv` above; set it on the task to pick the
+failure, or run the report module directly. `python -m reports.rpt_debug_failure.main
+--list-failures` prints every mode: `generic`, `exit:N`, `segfault`,
+`native-segfault`, `kill`, `oom:MB`, `hang`, `disk-full`, and more. See
+`src/reports/rpt_debug_failure/README.md` for the full table.

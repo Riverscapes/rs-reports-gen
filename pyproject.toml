@@ -45,6 +45,7 @@ rpt-beaver-restoration-potential = "reports.rpt_beaver_restoration_potential.mai
 rs-report-demo = "util.html.demo.build_demo:main"
 rs-report-demo-live = "util.html.demo.live_server:main"
 rpt-inventory-of-resources = "reports.rpt_inventory_of_resources.main:main"
+rpt-debug-failure = "reports.rpt_debug_failure.main:main"
 
 # Install these using uv by typing: "uv pip install ".[dev]"
 [project.optional-dependencies]

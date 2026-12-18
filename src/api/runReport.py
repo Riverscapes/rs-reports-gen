@@ -115,6 +115,8 @@ def _reports() -> dict[str, FargateReport]:
     * ``rpt-downstream-geomorphic-styles`` takes a level path, and no PDF.
     * ``rpt-stream-names`` is named from the AOI label and passes a guessed name.
     * ``rpt-data-mart`` reads two optional flags from the environment.
+    * ``rpt-debug-failure`` fails on purpose; it takes the failure to simulate as a
+      parameter and exists so the failure handling itself can be tested.
     * ``custom-rs-metrics`` runs the IGO project builder: it zips a staged project
       folder and then promotes a few files out of that bundle.
 
@@ -138,6 +140,7 @@ def _reports() -> dict[str, FargateReport]:
             FargateReport("rpt-stream-names", "reports.rpt_stream_names.main", stream_names_args),
             FargateReport("rpt-downstream-geomorphic-styles", "reports.rpt_downstream_geomorphic.main", downstream_geomorphic_args),
             FargateReport("rpt-data-mart", "reports.rpt_data_mart.main", data_mart_args),
+            FargateReport("rpt-debug-failure", "reports.rpt_debug_failure.main", debug_failure_args),
             FargateReport(
                 "custom-rs-metrics",
                 "reports.rpt_igo_project.main",
@@ -332,6 +335,28 @@ def igo_project_args(ctx: RunContext) -> list[str]:
         "--unit_system",
         ctx.unit_system,
     ]
+
+
+def debug_failure_args(ctx: RunContext) -> list[str]:
+    """The debug report, with the failure to simulate passed as ``--failure``.
+
+    The mode comes from ``DEBUG_FAILURE_MODE`` first, then ``parameters.failureMode``
+    in ``index.json``, then the report's own default. The name is read leniently:
+    the debug report exists to fail on demand, so a missing ``name`` must not stop
+    it before it can simulate the failure it was asked for.
+    """
+    mode = ctx.env.get("DEBUG_FAILURE_MODE") or str((ctx.index.get("parameters") or {}).get("failureMode") or "")
+    name = str(ctx.index.get("name") or "Debug Failure Report")
+    args = [
+        str(ctx.outputs_dir),
+        str(ctx.input_geojson),
+        name,
+        "--unit_system",
+        ctx.unit_system,
+    ]
+    if mode:
+        args += ["--failure", mode]
+    return args
 
 
 # -----------------------------------------------------------------------------
