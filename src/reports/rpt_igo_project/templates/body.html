@@ -2,7 +2,7 @@
      Created 2026-08-18.
      Created by copilot.
 -->
-{% from 'macros.html' import render_highlight_cards %}
+{% from 'macros.html' import render_metric_grid %}
 <section>
   <div class="section-context">
     <h1>Your Custom Riverscapes Metrics Dataset</h1>
@@ -11,8 +11,8 @@
   </div>
 </section>
 
-<section id="highlight-cards">
-  {{ render_highlight_cards(highlight_cards) }}
+<section id="summary-metrics" class="igo-summary-metrics">
+  {{ render_metric_grid(summary_cards) }}
 </section>
 
 <section id="map-of-aoi">

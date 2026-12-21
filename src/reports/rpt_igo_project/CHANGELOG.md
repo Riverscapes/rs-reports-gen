@@ -6,6 +6,8 @@
 
 * read the AOI geometry from the Athena view `rs_rpt.reports_user_input_geo_vw` instead of embedding a simplified geometry in the query, so complex AOIs are no longer simplified
 * `IGO_AOI_SOURCE=local_simplified` keeps the previous local-geometry behaviour for development
+* add DGO contribution metrics (count and percent of AOI DGOs) to the source projects table in the report
+* include DGO contribution metrics in `source_projects.csv`
 
 ### Version 0.5.3 2026-12
 

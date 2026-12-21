@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 from rsxml import Logger
 
 from util.athena.athena_unload_utils import list_athena_unload_payload_files
-from util.figures import HighlightCard, MetricBundle
+from util.figures import MetricBundle, MetricCards
 from util.pandas import RSFieldMeta
 from util.rs_geo_helpers import total_aoi_area_m2
 
@@ -193,8 +193,10 @@ def _stream_flow_and_source_summary(parquet_source: Path, batch_size: int = 90_0
                         "huc10_codes": set(),
                         "project_date": pd.NaT,
                         "project_version": "",
+                        "dgo_count": 0,
                     },
                 )
+                record["dgo_count"] = int(cast(Any, record["dgo_count"])) + 1
 
                 huc = str(row.huc10_code).strip()
                 if huc and huc.lower() != "<na>":
@@ -302,6 +304,7 @@ def load_igo_report_data(parquet_source: Path) -> IGOReportArtifacts:
                 "huc10_codes": sorted(cast(set[str], details["huc10_codes"])),
                 "project_version": str(details["project_version"]),
                 "project_date": details["project_date"],
+                "dgo_count": int(cast(Any, details.get("dgo_count", 0))),
             }
         )
 
@@ -338,8 +341,17 @@ def _get_aoi_area_for_display(aoi_gdf: gpd.GeoDataFrame, unit_system: str) -> pi
     return aoi_area.to(target_unit)
 
 
+def _get_avg_area_per_length_unit(unit_system: str) -> str:
+    """Resolve the non-reduced display unit for area-per-length cards.
+
+    Created 2026-12-21.
+    Created by copilot.
+    """
+    return "acre / mile" if unit_system.strip().lower() == "imperial" else "hectare / kilometer"
+
+
 def compute_summary_statistics(summary: IGOReportArtifacts, aoi_gdf: gpd.GeoDataFrame, unit_system: str = "SI") -> dict[str, object]:
-    """Compute top-level summary values for highlight cards.
+    """Compute top-level summary values for report summary cards.
 
     Created 2026-08-18.
     Created by copilot.
@@ -364,7 +376,11 @@ def compute_summary_statistics(summary: IGOReportArtifacts, aoi_gdf: gpd.GeoData
 
     area_ratio_pct = (cast(Any, total_segment_area) / aoi_area * 100.0) if aoi_area.magnitude > 0 else 0 * ureg("dimensionless")
 
-    avg_area_per_length = (cast(Any, total_segment_area) / cast(Any, total_centerline_length)) if _to_float_magnitude(total_centerline_length) > 0 else 0 * ureg("meter")
+    avg_area_per_length_unit = _get_avg_area_per_length_unit(unit_system)
+    if _to_float_magnitude(total_centerline_length) > 0:
+        avg_area_per_length = (cast(Any, total_segment_area) / cast(Any, total_centerline_length)).to(avg_area_per_length_unit)
+    else:
+        avg_area_per_length = 0 * ureg(avg_area_per_length_unit)
 
     return {
         "aoi_area": aoi_area,
@@ -383,7 +399,7 @@ def compute_summary_statistics(summary: IGOReportArtifacts, aoi_gdf: gpd.GeoData
 def build_source_project_table(summary: IGOReportArtifacts, source_project_list_df: pd.DataFrame) -> pd.DataFrame:
     """Build one row per contributing RME source project.
 
-    Columns match report requirements (HUC10, watershed name, project info, citation, link).
+    Columns include HUC10/project details plus DGO contribution metrics for each project.
 
     Created 2026-08-18.
     Created by copilot.
@@ -393,6 +409,8 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
         "project_name",
         "source_rme_project",
         "project_version_or_date",
+        "dgo_count",
+        "dgo_percent",
         "citation",
         "project_url",
     ]
@@ -406,6 +424,9 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
     source_df = source_df[source_df["source_rme_project"] != ""].copy()
     if source_df.empty:
         return pd.DataFrame(columns=output_columns)
+    if "dgo_count" not in source_df.columns:
+        source_df["dgo_count"] = 0
+    source_df["dgo_count"] = pd.to_numeric(source_df["dgo_count"], errors="coerce").fillna(0).astype(int)
 
     source_df["source_rme_project"] = source_df["source_rme_project"].str.lower()
 
@@ -453,6 +474,11 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
         return ", ".join(sorted(cleaned_values)) if cleaned_values else "n/a"
 
     out_df["huc10_code"] = out_df["huc10_codes"].map(_huc_list_to_text)
+    total_dgos = int(out_df["dgo_count"].sum())
+    if total_dgos > 0:
+        out_df["dgo_percent"] = (out_df["dgo_count"] / total_dgos * 100.0).round(1)
+    else:
+        out_df["dgo_percent"] = 0.0
     out_df["citation"] = "Riverscapes Consortium RME source project " + out_df["source_rme_project"] + " (" + out_df["project_name"] + "), " + out_df["project_version_or_date"] + "."
 
     out_df = out_df[
@@ -461,6 +487,8 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
             "project_name",
             "source_rme_project",
             "project_version_or_date",
+            "dgo_count",
+            "dgo_percent",
             "citation",
             "project_url",
         ]
@@ -472,8 +500,8 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
     return out_df.sort_values(by=["huc10_code", "source_rme_project"]).reset_index(drop=True)
 
 
-def build_highlight_cards(card_summary: dict[str, object]) -> list[HighlightCard]:
-    """Convert summary metrics into macro-compatible highlight card payloads.
+def build_summary_metric_cards(card_summary: dict[str, object]) -> MetricCards:
+    """Convert summary metrics into macro-compatible metric card payloads.
 
     Created 2026-08-18.
     Created by copilot.
@@ -499,92 +527,62 @@ def build_highlight_cards(card_summary: dict[str, object]) -> list[HighlightCard
             pct_value = 0.0
         return f"{pct_value:,.{decimals}f}%"
 
-    themes = ["blue", "green", "teal", "blue", "green", "teal", "blue", "green"]
+    def _fmt_avg_area_per_length(value: object, decimals: int = 2) -> str:
+        quantity = cast(Any, value)
+        if hasattr(quantity, "units") and hasattr(quantity, "magnitude"):
+            unit_text = str(quantity.units)
+            if unit_text == "acre / mile":
+                return f"{float(quantity.magnitude):,.{decimals}f} ac/mi"
+            if unit_text == "hectare / kilometer":
+                return f"{float(quantity.magnitude):,.{decimals}f} ha/km"
+        return _fmt(value, decimals)
 
     segments_text = f"Perennial: {card_summary['perennial_count']:,}; Non-perennial: {card_summary['non_perennial_count']:,}"
-
-    card_specs = [
-        (
-            "area_chart",
-            "Total Area of Interest",
-            _fmt(card_summary["aoi_area"], 1),
-            "public",
-            "AOI footprint",
-            _fmt(
-                card_summary["aoi_area"],
-                2,
-            ),
-        ),
-        (
-            "water",
-            "Total Area of Riverscapes",
-            _fmt(card_summary["riverscape_area"], 2),
-            "layers",
-            "Riverscape area captured",
-            _fmt(card_summary["riverscape_area"], 2),
-        ),
-        (
-            "percent",
-            "Area of Interest in Riverscapes",
-            _pct_str(card_summary.get("area_ratio_pct", 0.0), 2),
-            "donut_small",
-            "AOI represented by riverscapes",
-            _pct_str(card_summary.get("area_ratio_pct", 0.0), 2),
-        ),
-        (
-            "straighten",
-            "Total Riverscape Length",
-            _fmt(card_summary["riverscape_length"], 2),
-            "timeline",
-            "Summed centerline length",
-            _fmt(card_summary["riverscape_length"], 2),
-        ),
-        (
-            "swap_horiz",
-            "Avg Area per Length of Riverscape",
-            _fmt(card_summary["avg_area_per_length"], 2),
-            "aspect_ratio",
-            "Area-to-length intensity",
-            _fmt(card_summary["avg_area_per_length"], 2),
-        ),
-        (
-            "height",
-            "Average Integrated Riverscape Width",
-            _fmt(card_summary["avg_integrated_width"], 2),
-            "analytics",
-            "Mean integrated width",
-            _fmt(card_summary["avg_integrated_width"], 2),
-        ),
-        (
-            "view_timeline",
-            "Riverscape Segments (DGOs)",
-            f"{card_summary['segments_count']:,}",
-            "dataset",
-            segments_text,
-            f"{card_summary['segments_count']:,}",
-        ),
-        (
-            "hub",
-            "Number of Source Projects",
-            f"{card_summary['source_project_count']:,}",
-            "account_tree",
-            "Distinct RME project records",
-            f"{card_summary['source_project_count']:,}",
-        ),
-    ]
-
-    cards: list[HighlightCard] = []
-    for idx, spec in enumerate(card_specs):
-        icon, header, primary, secondary_icon, secondary_text, footer_metric = spec
-        cards.append(
-            {
-                "theme": themes[idx % len(themes)],
-                "icon": icon,
-                "header": header,
-                "primary_value": primary,
-                "secondary_stat": {"icon": secondary_icon, "text": secondary_text},
-                "footer": {"metric": footer_metric, "label": "summary metric"},
-            }
-        )
-
-    return cards
+    return {
+        "aoi_area": {
+            "title": "Total Area of Interest",
+            "value": _fmt(card_summary["aoi_area"], 1),
+            "value_full_format": _fmt(card_summary["aoi_area"], 2),
+            "details": "AOI footprint",
+        },
+        "riverscape_area": {
+            "title": "Total Area of Riverscapes",
+            "value": _fmt(card_summary["riverscape_area"], 2),
+            "value_full_format": _fmt(card_summary["riverscape_area"], 2),
+            "details": "Riverscape area captured",
+        },
+        "area_ratio_pct": {
+            "title": "Area of Interest in Riverscapes",
+            "value": _pct_str(card_summary.get("area_ratio_pct", 0.0), 2),
+            "value_full_format": _pct_str(card_summary.get("area_ratio_pct", 0.0), 2),
+            "details": "AOI represented by riverscapes",
+        },
+        "riverscape_length": {
+            "title": "Total Riverscape Length",
+            "value": _fmt(card_summary["riverscape_length"], 2),
+            "value_full_format": _fmt(card_summary["riverscape_length"], 2),
+            "details": "Summed centerline length",
+        },
+        "avg_area_per_length": {
+            "title": "Avg Area per Length of Riverscape",
+            "value": _fmt_avg_area_per_length(card_summary["avg_area_per_length"], 2),
+            "value_full_format": _fmt_avg_area_per_length(card_summary["avg_area_per_length"], 2),
+            "details": "Area-to-length intensity",
+        },
+        "avg_integrated_width": {
+            "title": "Average Integrated Riverscape Width",
+            "value": _fmt(card_summary["avg_integrated_width"], 2),
+            "value_full_format": _fmt(card_summary["avg_integrated_width"], 2),
+            "details": "Mean integrated width",
+        },
+        "segments_count": {
+            "title": "Riverscape Segments (DGOs)",
+            "value": f"{card_summary['segments_count']:,}",
+            "details": segments_text,
+        },
+        "source_project_count": {
+            "title": "Number of Source Projects",
+            "value": f"{card_summary['source_project_count']:,}",
+            "details": "Distinct RME project records",
+        },
+    }
