@@ -19,7 +19,7 @@ from rsxml.util import safe_makedirs
 
 from reports.rpt_igo_project import __version__ as report_version
 from reports.rpt_igo_project.dataprep import (
-    build_highlight_cards,
+    build_summary_metric_cards,
     build_source_project_table,
     compute_summary_statistics,
     define_fields,
@@ -321,7 +321,7 @@ def generate_igo_report(
 
     card_summary = compute_summary_statistics(report_df, aoi_gdf, unit_system=unit_system)
     flow_summary = report_df.flow_summary
-    highlight_cards = build_highlight_cards(card_summary)
+    summary_cards = build_summary_metric_cards(card_summary)
     figures = build_igo_figures(aoi_gdf, huc10_gdf, flow_summary)
 
     source_projects_df = build_source_project_table(report_df, source_project_list_df=source_project_list_df)
@@ -342,6 +342,8 @@ def generate_igo_report(
             'project_name': 'Project name',
             'source_rme_project': 'Source RME project',
             'project_version_or_date': 'Project version or date',
+            'dgo_count': 'DGO count',
+            'dgo_percent': 'DGO share (%)',
             'citation': 'Citation',
             'open_project': 'Data Exchange',
         }
@@ -356,11 +358,18 @@ def generate_igo_report(
             empty_message='No contributing source projects were found in the AOI dataset.',
         )
     }
-    if len(source_projects_df) <= html_row_limit:
-        footer_message = f'Showing all {len(source_projects_df)} source projects.'
+    source_project_count = len(source_projects_df)
+    huc10_count = len(huc10_gdf)
+    if source_project_count <= html_row_limit:
+        footer_message = f'Showing all {source_project_count} source projects.'
     else:
-        footer_message = f'Showing first {html_row_limit} out of {len(source_projects_df)} source projects.'
-    messages = {'source_projects_caption': f'{footer_message} Full list of projects available in <pre>source_projects.csv</pre> included as part of the package.'}
+        footer_message = f'Showing first {html_row_limit} out of {source_project_count} source projects.'
+
+    caption_parts = [footer_message]
+    if source_project_count != huc10_count:
+        caption_parts.append('Project count can differ from HUC10 count because DGOs can cross HUC10 boundaries.')
+    caption_parts.append('Full list of projects available in <code>source_projects.csv</code> included as part of the package.')
+    messages = {'source_projects_caption': ' '.join(caption_parts)}
 
     report = RSReport(
         report_name=project_name,
@@ -374,7 +383,7 @@ def generate_igo_report(
     for name, fig in figures.items():
         report.add_figure(name, fig)
 
-    report.add_html_elements('highlight_cards', highlight_cards)
+    report.add_html_elements('summary_cards', summary_cards)
     report.add_html_elements('tables', tables)
     report.add_html_elements('messages', messages)
 

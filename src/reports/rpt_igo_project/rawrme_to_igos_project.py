@@ -71,6 +71,30 @@ def _format_exchange_date(raw_value: object) -> str:
     return parsed.strftime("%Y-%m-%d")
 
 
+def _build_source_project_rows(source_project_lookup: dict[str, dict[str, object]]) -> list[dict[str, object]]:
+    """Build source-project rows with DGO contribution metrics.
+
+    Created 2026-12-21.
+    Created by copilot.
+    """
+    total_dgos = sum(int(details.get('dgo_count', 0)) for details in source_project_lookup.values())
+    rows: list[dict[str, object]] = []
+    for project_id, details in sorted(source_project_lookup.items()):
+        dgo_count = int(details.get('dgo_count', 0))
+        dgo_percent = round((dgo_count / total_dgos * 100.0), 1) if total_dgos > 0 else 0.0
+        rows.append(
+            {
+                'project_id': project_id,
+                'project_name': str(details.get('project_name', 'n/a')),
+                'created_on': str(details.get('created_on', '')),
+                'project_url': f'https://data.riverscapes.net/rv/{project_id}',
+                'dgo_count': dgo_count,
+                'dgo_percent': dgo_percent,
+            }
+        )
+    return rows
+
+
 def create_geopackage(gpkg_path: Path, table_defs: pd.DataFrame, spatialite_path: str) -> apsw.Connection:
     """
     Create a GeoPackage (SQLite) file and tables as specified in table_schema_map.
@@ -247,7 +271,7 @@ def populate_tables_from_parquet(
     prog_bar = ProgressBar(progress_total, text='Transfer from parquet to database table')
     curs = conn.cursor()
     inserted_rows = 0
-    source_project_lookup: dict[str, dict[str, str]] = {}
+    source_project_lookup: dict[str, dict[str, object]] = {}
 
     conn.execute('BEGIN')
     # Step 1: Precompute table groupings
@@ -295,8 +319,10 @@ def populate_tables_from_parquet(
                                 {
                                     'project_name': 'n/a',
                                     'created_on': '',
+                                    'dgo_count': 0,
                                 },
                             )
+                            record['dgo_count'] = int(record.get('dgo_count', 0)) + 1
                             project_name = str(row.project_name).strip()
                             if project_name and project_name.lower() != '<na>':
                                 record['project_name'] = project_name
@@ -345,16 +371,8 @@ def populate_tables_from_parquet(
         if inserted_rows == 0:
             prog_bar.finish()
 
-    source_project_rows = [
-        {
-            'project_id': project_id,
-            'project_name': details['project_name'],
-            'created_on': details['created_on'],
-            'project_url': f'https://data.riverscapes.net/rv/{project_id}',
-        }
-        for project_id, details in sorted(source_project_lookup.items())
-    ]
-    return pd.DataFrame(source_project_rows, columns=['project_id', 'project_name', 'created_on', 'project_url'])
+    source_project_rows = _build_source_project_rows(source_project_lookup)
+    return pd.DataFrame(source_project_rows, columns=['project_id', 'project_name', 'created_on', 'project_url', 'dgo_count', 'dgo_percent'])
 
 
 def append_huc10_layer_to_gpkg(
