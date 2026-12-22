@@ -307,7 +307,12 @@ def huc10_coverage_map(aoi_gdf: gpd.GeoDataFrame, huc10_gdf: gpd.GeoDataFrame) -
     fig.update_layout(
         margin={"r": 0, "t": 0, "l": 0, "b": 0},
         height=500,
-        coloraxis_colorbar={"title": "AOI overlap (%)"},
+        coloraxis_colorbar={
+            "title": "AOI overlap (%)",
+            "yanchor": "bottom",
+            "y": 0.02,
+            "len": 0.6,
+        },
     )
     return fig
 
