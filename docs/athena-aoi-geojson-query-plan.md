@@ -31,6 +31,8 @@ Expected columns used by reports:
 
 ## Backing tables (reference/background)
 
+**THESE MAY CHANGE** - MR is going to set up new database with AWS SDK, so we will not query the reports buckets directly from rs_raw. 
+
 - `rs_raw.reports_stg_user_input_geojson`
 - `rs_raw.reports_prod_user_input_geojson`
 
