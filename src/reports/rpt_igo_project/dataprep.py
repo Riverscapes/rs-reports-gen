@@ -407,7 +407,6 @@ def build_source_project_table(summary: IGOReportArtifacts, source_project_list_
     output_columns = [
         "huc10_code",
         "project_name",
-        "source_rme_project",
         "project_version_or_date",
         "dgo_count",
         "dgo_percent",
