@@ -19,8 +19,8 @@ from rsxml.util import safe_makedirs
 
 from reports.rpt_igo_project import __version__ as report_version
 from reports.rpt_igo_project.dataprep import (
-    build_summary_metric_cards,
     build_source_project_table,
+    build_summary_metric_cards,
     compute_summary_statistics,
     define_fields,
     load_igo_report_data,
@@ -328,10 +328,11 @@ def generate_igo_report(
 
     html_source_table = source_projects_df.copy()
     if not html_source_table.empty and 'project_url' in html_source_table.columns:
-        html_source_table['open_project'] = html_source_table['project_url'].apply(
-            lambda url: f'<a href="{url}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true" style="font-size:1rem;vertical-align:text-bottom;">open_in_new</span> View</a>'
+        html_source_table['project_name'] = html_source_table.apply(
+            lambda row: f'<a href="{row["project_url"]}" target="_blank" rel="noopener">{row["project_name"]} <span class="material-icons" aria-hidden="true" style="font-size:1rem;vertical-align:text-bottom;">open_in_new</span></a>',
+            axis=1,
         )
-        html_source_table = html_source_table.drop(columns=['project_url'])
+        html_source_table = html_source_table.drop(columns=['project_url', 'source_rme_project'])
 
     html_row_limit = 5
     html_source_table = html_source_table.head(html_row_limit)
@@ -339,13 +340,11 @@ def generate_igo_report(
     html_source_table = html_source_table.rename(
         columns={
             'huc10_code': 'HUC10 code',
-            'project_name': 'Project name',
-            'source_rme_project': 'Source RME project',
+            'project_name': 'Project name and link to Data Exchange',
             'project_version_or_date': 'Project version or date',
             'dgo_count': 'DGO count',
             'dgo_percent': 'DGO share (%)',
             'citation': 'Citation',
-            'open_project': 'Data Exchange',
         }
     )
 
@@ -359,15 +358,16 @@ def generate_igo_report(
         )
     }
     source_project_count = len(source_projects_df)
-    huc10_count = len(huc10_gdf)
     if source_project_count <= html_row_limit:
         footer_message = f'Showing all {source_project_count} source projects.'
     else:
         footer_message = f'Showing first {html_row_limit} out of {source_project_count} source projects.'
 
+    huc10_hucs = set(huc10_gdf['huc10'].unique())
+    source_project_hucs = set(source_projects_df['huc10_code'].unique())
     caption_parts = [footer_message]
-    if source_project_count != huc10_count:
-        caption_parts.append('Project count can differ from HUC10 count because DGOs can cross HUC10 boundaries.')
+    if source_project_hucs != huc10_hucs:
+        caption_parts.append('The watersheds projects may differ from HUC10 watersheds selected because DGOs can cross HUC10 boundaries.')
     caption_parts.append('Full list of projects available in <code>source_projects.csv</code> included as part of the package.')
     messages = {'source_projects_caption': ' '.join(caption_parts)}
 

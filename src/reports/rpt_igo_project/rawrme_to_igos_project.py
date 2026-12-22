@@ -95,6 +95,48 @@ def _build_source_project_rows(source_project_lookup: dict[str, dict[str, object
     return rows
 
 
+def _update_source_project_lookup(
+    source_project_lookup: dict[str, dict[str, object]],
+    source_projects_df: pd.DataFrame,
+) -> None:
+    """Accumulate per-project DGO counts and metadata from one parquet batch."""
+    project_counts = source_projects_df["project_id"].value_counts()
+    for project_id, project_count in project_counts.items():
+        project_id_text = str(project_id)
+        if not project_id_text:
+            continue
+        record = source_project_lookup.setdefault(
+            project_id_text,
+            {
+                "project_name": "n/a",
+                "created_on": "",
+                "dgo_count": 0,
+            },
+        )
+        record["dgo_count"] = int(record.get("dgo_count", 0)) + int(project_count)
+
+    project_meta_df = source_projects_df.drop_duplicates(subset=["project_id"], keep="last")
+    for row in project_meta_df.itertuples(index=False):
+        project_id_text = str(row.project_id)
+        if not project_id_text:
+            continue
+        record = source_project_lookup.setdefault(
+            project_id_text,
+            {
+                "project_name": "n/a",
+                "created_on": "",
+                "dgo_count": 0,
+            },
+        )
+        project_name = str(row.project_name).strip()
+        if project_name and project_name.lower() != "<na>":
+            record["project_name"] = project_name
+
+        created_on = _format_exchange_date(row.created_on)
+        if created_on:
+            record["created_on"] = created_on
+
+
 def create_geopackage(gpkg_path: Path, table_defs: pd.DataFrame, spatialite_path: str) -> apsw.Connection:
     """
     Create a GeoPackage (SQLite) file and tables as specified in table_schema_map.
@@ -309,27 +351,7 @@ def populate_tables_from_parquet(
                     )
                     source_projects_df = source_projects_df[source_projects_df['project_id'].notna() & (source_projects_df['project_id'] != '')]
                     if not source_projects_df.empty:
-                        source_projects_df = source_projects_df.drop_duplicates(subset=['project_id'], keep='last')
-                        for row in source_projects_df.itertuples(index=False):
-                            project_id = str(row.project_id)
-                            if not project_id:
-                                continue
-                            record = source_project_lookup.setdefault(
-                                project_id,
-                                {
-                                    'project_name': 'n/a',
-                                    'created_on': '',
-                                    'dgo_count': 0,
-                                },
-                            )
-                            record['dgo_count'] = int(record.get('dgo_count', 0)) + 1
-                            project_name = str(row.project_name).strip()
-                            if project_name and project_name.lower() != '<na>':
-                                record['project_name'] = project_name
-
-                            created_on = _format_exchange_date(row.created_on)
-                            if created_on:
-                                record['created_on'] = created_on
+                        _update_source_project_lookup(source_project_lookup, source_projects_df)
 
                 # Step 3: Route columns to proper tables and execute batch inserts
                 for ops in table_ops.values():
